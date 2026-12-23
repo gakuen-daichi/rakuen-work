@@ -112,7 +112,7 @@ const $modal = document.getElementById("modalRoot");
 
 function esc(v){ if(v===null||v===undefined) return ""; return String(v).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function yen(n){ return "¥" + Number(n||0).toLocaleString("ja-JP"); }
-function futureDate(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
+function futureDate(days){ const d=new Date(); d.setDate(d.getDate()+days); return localDateKey(d); }
 function fmtDate(iso){ if(!iso) return "—"; const d=new Date(String(iso).slice(0,10)+"T00:00:00"); if(isNaN(d)) return esc(iso); return d.toLocaleDateString("ja-JP",{month:"long",day:"numeric",weekday:"short"}); }
 function fmtTime(t){ return t ? String(t).slice(0,5) : ""; }
 function nowIso(){ return new Date().toISOString(); }
@@ -306,6 +306,22 @@ async function loadNotifications(){
   if(error){ console.warn("notifications fetch", error); state.notifications=[]; return; }
   state.notifications = (data||[]).map(n=>({id:n.id, type:n.type, message:(n.title?n.title+"：":"")+(n.body||""), jobId:n.related_job_id, read:!!n.is_read, createdAt:n.created_at}));
 }
+function isPermissionDenied(e){ return !!e && /permission denied/i.test((e && e.message) || String(e)); }
+/* セッション復元・ログイン直後は、保存済みセッションのアクセストークンが PostgREST の
+   リクエストへ適用される前のタイミングで profiles を読むと、anon ロール扱いになり
+   "permission denied for table profiles" になることがある (profiles は anon に GRANT が無く、
+   categories / jobs 等は anon でも読めるため profiles だけが目立って失敗する)。
+   再読み込みで直る一過性の失敗なので、permission denied の場合だけセッションを
+   再取得して短い待機の後に1回だけリトライする。 */
+async function retryOnPermDenied(fn){
+  try{ return await fn(); }
+  catch(e){
+    if(!isPermissionDenied(e)) throw e;
+    try{ await sb.auth.refreshSession(); }catch(_){ /* 再取得できなくてもリトライは行う */ }
+    await new Promise(r=>setTimeout(r, 500));
+    return await fn();
+  }
+}
 async function loadMyProfile(authUser){
   const { data, error } = await sb.from("profiles").select("*").eq("id", authUser.id).maybeSingle();
   if(error) throw error;
@@ -344,9 +360,11 @@ async function refreshAll(){
     try{ await loadPhase2(); }catch(e){ console.warn("phase2 load failed", e); }
     if(state.user.role==="admin"){
       try{
-        const { data, error } = await sb.from("profiles").select("*").order("created_at");
-        if(error) throw error;
-        state.adminUsers = (data||[]).map(r=>uiProfile(r,null,null));
+        await retryOnPermDenied(async ()=>{
+          const { data, error } = await sb.from("profiles").select("*").order("created_at");
+          if(error) throw error;
+          state.adminUsers = (data||[]).map(r=>uiProfile(r,null,null));
+        });
       }catch(e){ setConnError(e); }
     }
   }
@@ -465,7 +483,7 @@ async function doLogin(btn){
   await busy(btn, async ()=>{
     const { data, error } = await sb.auth.signInWithPassword({ email, password:pw });
     if(error){ alert("ログインできませんでした。メールアドレスまたはパスワードをご確認ください。"); return; }
-    try{ await loadMyProfile(data.user); }catch(e){ setConnError(e); alert("サーバーに接続できませんでした。プロフィールを取得できませんでした。"); await sb.auth.signOut(); return; }
+    try{ await retryOnPermDenied(()=>loadMyProfile(data.user)); }catch(e){ setConnError(e); alert("サーバーに接続できませんでした。プロフィールを取得できませんでした。"); await sb.auth.signOut(); return; }
     if(state.user.status==="suspended"){ alert("このアカウントは停止中です。運営にお問い合わせください。"); await sb.auth.signOut(); state.user=null; render(); return; }
     await refreshAll();
     toast("ログインしました");
@@ -508,7 +526,7 @@ async function doRegister(btn){
       go("login"); return;
     }
     try{
-      await loadMyProfile(data.user);
+      await retryOnPermDenied(()=>loadMyProfile(data.user));
       /* 詳細プロフィールの空レコードを用意 (既にあれば何もしない) */
       if(state.user.role==="worker"){
         await sb.from("worker_profiles").upsert({ profile_id:state.user.id }, { onConflict:"profile_id", ignoreDuplicates:true });
@@ -1027,6 +1045,10 @@ function payoutSchedule(completedAtIso, confirmedAtIso){
   return { monday:monday, sunday:sunday, deadline:deadline, friday:friday };
 }
 function fmtDay(d){ if(!d) return "—"; const x=(d instanceof Date)?d:new Date(d); if(isNaN(x)) return "—"; return x.toLocaleDateString("ja-JP",{month:"long",day:"numeric",weekday:"short"}); }
+/* ローカル日付キー (YYYY-MM-DD)。Date#toISOString() は UTC 基準のため、JST では
+   ローカル深夜0時の日付が前日にずれてしまう (例: 金曜0時JST -> 木曜15時UTC)。
+   日付の同一判定や date 文字列の生成には必ずこちらを使うこと。 */
+function localDateKey(d){ const x=(d instanceof Date)?d:new Date(d); if(isNaN(x)) return ""; return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0"); }
 function bayesScore(p){ const n=Number(p.reviewCount||0), avg=Number(p.rating||0); return (n*avg + 10*3.0)/(n+10); }
 function isFavorite(workerId){ return state.favorites.some(f=>f.workerId===workerId); }
 function unreadMessageCount(){
@@ -1416,13 +1438,14 @@ function renderWorkerPay(){
   const confirmedRows=rows.filter(r=>r.confirmed);
   const pendingRows=rows.filter(r=>!r.confirmed);
   const totalConfirmed=confirmedRows.reduce((s,r)=>s+Number(r.job.reward),0);
-  /* 次回振込予定: 最も近い金曜にまとめる */
-  let nextDate=null, nextAmount=0;
-  confirmedRows.forEach(r=>{ if(!r.schedule) return; const key=r.schedule.friday.toISOString().slice(0,10); if(!nextDate || key<nextDate){ nextDate=key; nextAmount=0; } if(key===nextDate) nextAmount+=Number(r.job.reward); });
+  /* 次回振込予定: 最も近い金曜にまとめる (明細と同じ payoutSchedule の friday をそのまま表示する。
+     以前は toISOString() (UTC) でキー化していたため JST で前日 (木曜) にずれ、明細と食い違っていた) */
+  let nextDate=null, nextFriday=null, nextAmount=0;
+  confirmedRows.forEach(r=>{ if(!r.schedule) return; const key=localDateKey(r.schedule.friday); if(!nextDate || key<nextDate){ nextDate=key; nextFriday=r.schedule.friday; nextAmount=0; } if(key===nextDate) nextAmount+=Number(r.job.reward); });
   const myPayouts=state.payoutRecords.filter(p=>p.worker_id===u.id);
   $app.innerHTML=`<h2>報酬管理</h2>${connErrorHtml()}
   <div class="kpi"><div><b>${yen(totalConfirmed)}</b>確定報酬</div><div><b>${yen(pendingRows.reduce((s,r)=>s+Number(r.job.reward),0))}</b>確認待ち・保留</div><div><b>${nextDate?yen(nextAmount):"—"}</b>次回振込予定額</div></div>
-  <div class="card"><div class="listrow"><span>次回振込予定日</span><b>${nextDate?esc(fmtDay(nextDate)):"—"}</b></div>
+  <div class="card"><div class="listrow"><span>次回振込予定日</span><b>${nextFriday?esc(fmtDay(nextFriday)):"—"}</b></div>
   <p class="tiny">週払いサイクル：月〜日曜日に完了した案件 → 翌週火曜日18時が報酬確定締切 → その週の金曜日が振込予定日です。締切後に確定した報酬は翌週の振込対象になります。銀行休業日等により前後する場合があるため「予定日」と表示しています。実際の振込処理は Phase 3（決済事業者連携後）です。</p></div>
   <h2>案件別報酬明細</h2>
   ${rows.length?rows.map(r=>{
@@ -1446,7 +1469,7 @@ function renderWorkerPay(){
 async function applyEarlyPay(btn, contractId, amount){
   const fee=Math.round(Number(amount)*Number(state.settings.earlyPayFeeRate||0));
   const net=Number(amount)-fee;
-  const d=new Date(); d.setDate(d.getDate()+1); const sched=d.toISOString().slice(0,10);
+  const d=new Date(); d.setDate(d.getDate()+1); const sched=localDateKey(d);
   if(!confirm(`早期払いを申請しますか？（デモ申請：実際の送金は行われません）\n対象報酬：${yen(amount)}\n早期払い手数料：${yen(fee)}（${Math.round(Number(state.settings.earlyPayFeeRate||0)*100)}%）\n受取予定額：${yen(net)}\n振込予定日：${fmtDay(sched)}（決済事業者が対応する最短日を想定したデモ表示）`)) return;
   await busy(btn, async ()=>{
     const { error } = await sb.from("payout_requests").insert({ worker_id:state.user.id, contract_id:contractId, amount:Number(amount), fee_amount:fee, status:"scheduled", scheduled_date:sched, is_demo:true });
@@ -1530,10 +1553,10 @@ function nextPayoutText(){
   if(!state.user || state.user.role!=="worker") return "—";
   const rows=workerRewardRows().filter(r=>r.confirmed && r.schedule);
   if(!rows.length) return "—";
-  let best=null;
-  rows.forEach(r=>{ const k=r.schedule.friday.toISOString().slice(0,10); if(!best||k<best) best=k; });
-  const amt=rows.filter(r=>r.schedule.friday.toISOString().slice(0,10)===best).reduce((s,r)=>s+Number(r.job.reward),0);
-  return fmtDay(best)+" ／ "+yen(amt);
+  let best=null, bestFriday=null;
+  rows.forEach(r=>{ const k=localDateKey(r.schedule.friday); if(!best||k<best){ best=k; bestFriday=r.schedule.friday; } });
+  const amt=rows.filter(r=>localDateKey(r.schedule.friday)===best).reduce((s,r)=>s+Number(r.job.reward),0);
+  return fmtDay(bestFriday)+" ／ "+yen(amt);
 }
 function mypagePhase2Html(){
   const u=state.user; if(!u) return "";
@@ -1638,7 +1661,7 @@ async function adminStopJob(btn, id){
   try{
     const { data } = await sb.auth.getSession();
     if(data && data.session && data.session.user){
-      try{ await loadMyProfile(data.session.user); }
+      try{ await retryOnPermDenied(()=>loadMyProfile(data.session.user)); }
       catch(e){ setConnError(e); console.error("profile load failed", e); }
     }
   }catch(e){ setConnError(e); }
