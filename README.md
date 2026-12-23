@@ -33,7 +33,26 @@ Supabase ダッシュボードの SQL Editor で以下を順に実行してく�
    - 口コミの公開判定（双方投稿完了、または完了確認から14日経過で公開）と評価統計（rating_avg / review_count）の DB 側反映（`publish_due_reviews()` 関数＋トリガー）
    - messages の既読更新を会話当事者に許可するポリシー
    - work_reports（1契約1レコード）/ conversations（1契約1会話）の一意制約
-4. （任意）`supabase/seed.sql` — サンプル案件5件の投入。先に `client@test.jp` を依頼主として登録してから実行してください。
+4. `supabase/migrations/004_fee_tiers.sql` — 段階手数料の設定キー（fee_tier*）※**実行が必要**（管理画面で境界・率を変更するために必要）
+   - 未実行でもアプリはデフォルト値（下記）で段階手数料を計算しますが、管理画面で変更した値が DB に保存されません
+5. （任意）`supabase/seed.sql` — サンプル案件5件の投入。先に `client@test.jp` を依頼主として登録してから実行してください。
+
+## サービス手数料（段階制）
+
+2026-12-23 の決定により、サービス手数料は単一率ではなく報酬額に応じた段階制です。
+案件ごとに該当する1つの率を適用するフラット方式（累進ではありません）。
+
+| 報酬額 | 手数料率 | 例 |
+|---|---|---|
+| 〜5,000円 | 20% | 5,000円 → 1,000円 |
+| 5,001〜10,000円 | 15% | 9,500円 → 1,425円／10,000円 → 1,500円 |
+| 10,001円〜 | 10% | 15,000円 → 1,500円／20,000円 → 2,000円 |
+
+- 手数料は依頼主が報酬に加えて支払い、作業者の受取報酬から差し引かれることはありません。端数は四捨五入（`Math.round`）。
+- 境界・率は `platform_settings` の `fee_tier1_limit` / `fee_tier1_rate` / `fee_tier2_limit` / `fee_tier2_rate` / `fee_tier3_rate` で管理者が変更できます（率はパーセント数値で保存。例: 20 = 20%）。
+- 計算は共通関数 `feeFor(reward)` / `feeRateFor(reward)`（`index.html`）に統一されています。
+- 契約成立時は適用料率・手数料金額・依頼主合計を `contracts.terms_snapshot` に保存し、後から設定を変更しても既存契約の金額は変わりません。段階制導入前の契約（スナップショットに手数料情報なし）は、当時の単一手数料率10%で表示します。
+- 旧キー `service_fee_rate` は互換のため DB に残していますが、アプリの計算には使用しません。
 
 Auth 設定: メール確認は OFF（登録直後にログイン可能）。
 
@@ -100,7 +119,7 @@ Supabase 接続版ではテストアカウントは自動作成されません�
 - セッション復元（再読み込みしてもログイン状態を維持）
 - 作業者ホーム / 依頼主ホーム（下部4メニュー、KPI、評価表示）
 - 作業者プロフィール編集（worker_profiles）/ 依頼主プロフィール編集（businesses）
-- 案件登録（jobs。全項目、下書き/公開/編集/募集停止/再開/終了/削除、手数料と受取予定額の分離表示。手数料率は platform_settings から取得）
+- 案件登録（jobs。全項目、下書き/公開/編集/募集停止/再開/終了/削除、手数料と受取予定額の分離表示。手数料は段階制で platform_settings の fee_tier* から取得し、登録画面・案件詳細に適用率と段階表を表示）
 - 案件検索（キーワード/カテゴリー/エリア/日/報酬形式/未経験歓迎/車両不要/単発・継続）と案件詳細
 - 応募（job_applications。メッセージ付き、二重応募は DB の UNIQUE 制約で防止）→ 依頼主の採用/不採用
 - 日程・条件交渉（application_negotiations。提案→承認/拒否/再提案→双方合意で agreed_terms を保存）
@@ -138,6 +157,7 @@ index.html                        Phase 1 アプリ本体 (単一ファイル / 
 supabase/migrations/001_init.sql  DB スキーマ + RLS ポリシー
 supabase/migrations/002_app_integration.sql  アプリ接続用の追加SQL (GRANT/通知/保護トリガー/Authトリガー)
 supabase/migrations/003_phase2.sql  Phase 2 用の追加SQL (レビュー公開判定/評価統計/messages既読/一意制約)
+supabase/migrations/004_fee_tiers.sql  段階手数料の設定キー (fee_tier*)
 supabase/seed.sql                 サンプル案件の投入SQL
 docs/architecture.md              移行設計・Payment Adapter・週払い計算・法務リスト
 .env.example                      環境変数の例 (実値なし。Next.js 移行時用)

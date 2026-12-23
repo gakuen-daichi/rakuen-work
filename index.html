@@ -125,7 +125,8 @@ const REWARD_TYPE_VALUE = { "日給":"daily", "時給":"hourly", "案件単価":
 const IDENTITY_LABEL = { not_submitted:"未申請", pending:"確認中", verified:"確認済み", rejected:"再提出が必要" };
 const BTYPE_LABEL = { corporation:"法人", sole_proprietor:"個人事業主", individual:"個人" };
 const BTYPE_VALUE = { "法人":"corporation", "個人事業主":"sole_proprietor", "個人":"individual" };
-const DEFAULT_SETTINGS = { feeRate:0.10, nominationFee:1000, nominationWorkerShare:0.8, earlyPayFeeRate:0.03, rankingMinReviews:10, autoConfirmHours:48 };
+/* 手数料は段階制 (fee_tier* が正)。旧 feeRate は互換のためだけに残し、計算には使わない。 */
+const DEFAULT_SETTINGS = { feeRate:0.10, feeTier1Limit:5000, feeTier1Rate:0.20, feeTier2Limit:10000, feeTier2Rate:0.15, feeTier3Rate:0.10, nominationFee:1000, nominationWorkerShare:0.8, earlyPayFeeRate:0.03, rankingMinReviews:10, autoConfirmHours:48 };
 const FALLBACK_CATEGORIES = [
   {id:"cleaning", name:"清掃・定期清掃", enabled:true},
   {id:"inspection", name:"設備点検・調査", enabled:true},
@@ -153,9 +154,44 @@ function setConnError(e){
   const msg = (e && e.message) ? e.message : String(e);
   state.connError = msg;
 }
-function feeOf(reward){ return Math.round(Number(reward||0)*Number(state.settings.feeRate||0)); }
+/* ---------- 段階手数料 (2026-12-23 ユーザー決定) ----------
+   報酬額に応じて案件ごとに1つの率を適用するフラット方式 (累進ではない):
+     報酬 〜5,000円: 20% / 5,001〜10,000円: 15% / 10,001円〜: 10%
+   境界・率は platform_settings の fee_tier1_limit / fee_tier1_rate / fee_tier2_limit /
+   fee_tier2_rate / fee_tier3_rate で管理者が変更できる (004_fee_tiers.sql)。
+   旧 service_fee_rate (settings.feeRate) は互換のため残すが、計算には一切使わない。 */
+function feeRateFor(reward){
+  const s=state.settings; const r=Number(reward||0);
+  if(r<=Number(s.feeTier1Limit||0)) return Number(s.feeTier1Rate||0);
+  if(r<=Number(s.feeTier2Limit||0)) return Number(s.feeTier2Rate||0);
+  return Number(s.feeTier3Rate||0);
+}
+function feeFor(reward){ return Math.round(Number(reward||0)*feeRateFor(reward)); }
+function feeTierText(){
+  const s=state.settings; const pct=x=>Math.round(Number(x||0)*100);
+  return `サービス手数料（報酬${yen(s.feeTier1Limit)}以下は${pct(s.feeTier1Rate)}%／〜${yen(s.feeTier2Limit)}は${pct(s.feeTier2Rate)}%／${yen(Number(s.feeTier2Limit||0)+1)}〜は${pct(s.feeTier3Rate)}%。案件ごとに該当する1つの率を適用します）`;
+}
+/* 契約の手数料は合意時点のスナップショットを優先する (設定変更で既存契約の金額を変えない)。
+   手数料フィールドが無い旧スナップショットは、段階制導入前の単一手数料率 10% で計算する。 */
+const LEGACY_FEE_RATE = 0.10;
+function contractRewardOf(a, j){
+  const snap=a&&a.contract?a.contract.termsSnapshot:null;
+  return snap&&snap.reward_amount!=null ? Number(snap.reward_amount) : Number(j?j.reward||0:0);
+}
+function contractFeeRate(a, j){
+  const snap=a&&a.contract?a.contract.termsSnapshot:null;
+  if(snap&&snap.fee_rate!=null) return Number(snap.fee_rate);
+  if(snap) return LEGACY_FEE_RATE;
+  return feeRateFor(contractRewardOf(a, j));
+}
+function contractFeeAmount(a, j){
+  const snap=a&&a.contract?a.contract.termsSnapshot:null;
+  if(snap&&snap.fee_amount!=null) return Number(snap.fee_amount);
+  return Math.round(contractRewardOf(a, j)*contractFeeRate(a, j));
+}
+function contractClientTotal(a, j){ return contractRewardOf(a, j)+contractFeeAmount(a, j); }
 function workerReceive(reward){ return Number(reward||0); }
-function clientTotal(reward){ return Number(reward||0)+feeOf(reward); }
+function clientTotal(reward){ return Number(reward||0)+feeFor(reward); }
 function catName(id){ const c=state.categories.find(c=>c.id===id); return c?c.name:"その他"; }
 function catEnabled(id){ const c=state.categories.find(c=>c.id===id); return c?!!c.enabled:false; }
 function profileOf(id){ return state.profiles[id]||null; }
@@ -243,11 +279,20 @@ async function loadCategoriesAndSettings(){
   if(!state.categories.length) state.categories = FALLBACK_CATEGORIES.slice();
   if(!setRes.error && setRes.data){
     const m={}; setRes.data.forEach(r=>{ m[r.key]=r.value; });
+    /* 率の正規化: 1より大きい値はパーセント表記 (例: 20 = 20%) として小数に直す。
+       段階手数料キー (fee_tier*) が DB に無い場合 (004 未実行) はデフォルト値で動作する。 */
+    const rateVal=(v, def)=>{ if(v===undefined||v===null||v==="") return def; const n=Number(v); if(isNaN(n)) return def; return n>1 ? n/100 : n; };
+    const numVal=(v, def)=>{ const n=Number(v); return (v===undefined||v===null||v===""||isNaN(n)) ? def : n; };
     state.settings = {
-      feeRate:Number(m.service_fee_rate ?? DEFAULT_SETTINGS.feeRate),
+      feeRate:rateVal(m.service_fee_rate, DEFAULT_SETTINGS.feeRate), /* 互換用・計算には使わない */
+      feeTier1Limit:numVal(m.fee_tier1_limit, DEFAULT_SETTINGS.feeTier1Limit),
+      feeTier1Rate:rateVal(m.fee_tier1_rate, DEFAULT_SETTINGS.feeTier1Rate),
+      feeTier2Limit:numVal(m.fee_tier2_limit, DEFAULT_SETTINGS.feeTier2Limit),
+      feeTier2Rate:rateVal(m.fee_tier2_rate, DEFAULT_SETTINGS.feeTier2Rate),
+      feeTier3Rate:rateVal(m.fee_tier3_rate, DEFAULT_SETTINGS.feeTier3Rate),
       nominationFee:Number(m.nomination_fee ?? DEFAULT_SETTINGS.nominationFee),
-      nominationWorkerShare:Number(m.nomination_worker_share ?? DEFAULT_SETTINGS.nominationWorkerShare),
-      earlyPayFeeRate:Number(m.early_pay_fee_rate ?? DEFAULT_SETTINGS.earlyPayFeeRate),
+      nominationWorkerShare:rateVal(m.nomination_worker_share, DEFAULT_SETTINGS.nominationWorkerShare),
+      earlyPayFeeRate:rateVal(m.early_pay_fee_rate, DEFAULT_SETTINGS.earlyPayFeeRate),
       rankingMinReviews:Number(m.ranking_min_reviews ?? DEFAULT_SETTINGS.rankingMinReviews),
       autoConfirmHours:Number(m.auto_confirm_hours ?? DEFAULT_SETTINGS.autoConfirmHours)
     };
@@ -456,6 +501,7 @@ function renderLanding(){
   <h2>安心・安全への取り組み</h2><div class="card"><ul><li>応募しただけでは契約・決済は発生しません</li><li>契約内容を双方が確認した履歴を保存します</li><li>本人確認書類は一般公開しません（非公開ストレージで管理）</li><li>カード・銀行口座情報は自社DBに保存せず、決済事業者の仕組みを使います（Phase 3）</li></ul></div>
   <h2>よくある質問</h2>
   <details><summary>利用は無料ですか？</summary><p>基本機能は無料です。一部機能を有料化できる構造にしています。有料指名などは金額を事前に表示します。</p></details>
+  <details><summary>サービス手数料はいくらですか？</summary><p>${esc(feeTierText())} 手数料は依頼主が報酬に加えてお支払いいただくもので、作業者の受取報酬から差し引かれることはありません。契約時に適用された料率・金額は契約内容に記録され、後から設定が変わっても既存の契約には影響しません。</p></details>
   <details><summary>応募したらすぐ契約になりますか？</summary><p>いいえ。応募だけでは契約成立や決済は発生しません。双方の条件合意と契約確認が必要です。</p></details>
   <details><summary>報酬はいつ支払われますか？</summary><p>本番では通常は毎週金曜日の週払いを基本とし、早期払いは有料オプションとして設計しています。現在は決済はテストモードで未実施です。</p></details>
   ${footerHtml()}`;
@@ -598,7 +644,7 @@ function renderJobDetail(id){
   $app.innerHTML=`<button class="btn ghost small" onclick="go('${u&&u.role==='client'?'clientJobs':'search'}')">← 一覧へ戻る</button>
   <div class="card"><span class="badge">${esc(catName(j.categoryId))}</span> ${j.beginnerOk?'<span class="badge gold">未経験歓迎</span>':''} ${j.isSingle?'<span class="badge gray">単発</span>':'<span class="badge gray">継続</span>'}
   <h2 style="margin-top:8px">${esc(j.title)}</h2><div class="reward">${yen(j.reward)}<small> / ${esc(j.rewardType)}（${esc(j.tax)}）</small></div>
-  <div class="info">依頼主が支払う合計：<b>${yen(clientTotal(j.reward))}</b>（報酬 ${yen(j.reward)} ＋ サービス手数料 ${yen(feeOf(j.reward))}／手数料率 ${Math.round(state.settings.feeRate*100)}%）<br>作業者の受取予定報酬：<b>${yen(workerReceive(j.reward))}</b></div>
+  <div class="info">依頼主が支払う合計：<b>${yen(clientTotal(j.reward))}</b>（報酬 ${yen(j.reward)} ＋ サービス手数料 ${yen(feeFor(j.reward))}／この案件の適用手数料率 ${Math.round(feeRateFor(j.reward)*100)}%）<br>作業者の受取予定報酬：<b>${yen(workerReceive(j.reward))}</b><br><span class="tiny">${esc(feeTierText())} 手数料は依頼主の負担で、作業者の受取報酬から差し引かれることはありません。</span></div>
   <p>${esc(j.description)}</p><hr class="sep">
   <div class="listrow"><span>作業日・時間</span><b>${esc(fmtDate(j.date))} ${esc(j.startTime)}〜${esc(j.endTime)}（休憩 ${Number(j.breakMinutes)}分）</b></div>
   <div class="listrow"><span>勤務場所 / 集合場所</span><span>${esc(j.workPlace)} / ${esc(j.meetingPlace)}</span></div>
@@ -736,7 +782,7 @@ function renderJobForm(editId){
   </div>${footerHtml()}`;
   updateFeePreview();
 }
-function updateFeePreview(){ const el=document.getElementById("feePreview"); const inp=document.getElementById("jf_reward"); if(!el||!inp) return; const r=Number(inp.value||0); el.innerHTML=`報酬 <b>${yen(r)}</b> ＋ サービス手数料 <b>${yen(feeOf(r))}</b>（${Math.round(state.settings.feeRate*100)}%）＝ 依頼主の支払合計 <b>${yen(clientTotal(r))}</b><br>作業者の受取予定報酬：<b>${yen(workerReceive(r))}</b>`; }
+function updateFeePreview(){ const el=document.getElementById("feePreview"); const inp=document.getElementById("jf_reward"); if(!el||!inp) return; const r=Number(inp.value||0); el.innerHTML=`報酬 <b>${yen(r)}</b> ＋ サービス手数料 <b>${yen(feeFor(r))}</b>（適用手数料率 ${Math.round(feeRateFor(r)*100)}%）＝ 依頼主の支払合計 <b>${yen(clientTotal(r))}</b><br>作業者の受取予定報酬：<b>${yen(workerReceive(r))}</b><br><span class="tiny">${esc(feeTierText())}</span>`; }
 async function saveJob(btn, editId, statusWanted){
   const u=currentUser(); const cat=document.getElementById("jf_cat").value;
   if(statusWanted==="published"&&!catEnabled(cat)){ alert("選択したカテゴリーは現在公開が無効化されています。下書きとして保存してください。"); statusWanted="draft"; }
@@ -828,6 +874,7 @@ async function ensureContract(a, j){
     title:j.title, description:j.description, work_place:j.workPlace, meeting_place:j.meetingPlace,
     work_date:terms.date||j.date, start_time:terms.startTime||j.startTime, end_time:terms.endTime||j.endTime,
     reward_amount:j.reward, reward_type:j.rewardType, tax:j.tax, cancel_policy:j.cancelPolicy,
+    fee_rate:feeRateFor(j.reward), fee_amount:feeFor(j.reward), client_total_amount:clientTotal(j.reward),
     payment_terms:"採用・契約確定時に依頼主が事前決済し、作業完了・報酬確定後に週払い（金曜）で支払う（決済はテストモード）",
     scope:"案件詳細に記載された業務の範囲内とする",
     responsibility:"業務範囲外の作業は双方の再合意が必要。事故・損害等が発生した場合は双方で協議し、必要に応じて運営が確認する", 
@@ -865,7 +912,7 @@ function renderContract(appId){
   <div class="listrow"><span>作業日時</span><b>${esc(fmtDate(snap&&snap.work_date?snap.work_date:t.date))} ${esc(snap&&snap.start_time?snap.start_time:t.startTime)}〜${esc(snap&&snap.end_time?snap.end_time:t.endTime)}</b></div>
   <div class="listrow"><span>作業場所</span><span>${esc(snap&&snap.work_place?snap.work_place:j.workPlace)}（集合：${esc(snap&&snap.meeting_place?snap.meeting_place:j.meetingPlace)}）</span></div>
   <div class="listrow"><span>報酬</span><b>${yen(snap&&snap.reward_amount!=null?snap.reward_amount:j.reward)} / ${esc(snap&&snap.reward_type?snap.reward_type:j.rewardType)}（${esc(snap&&snap.tax?snap.tax:j.tax)}）</b></div>
-  <div class="listrow"><span>サービス手数料</span><span>${yen(feeOf(j.reward))}（依頼主負担・合計 ${yen(clientTotal(j.reward))}）</span></div>
+  <div class="listrow"><span>サービス手数料</span><span>${yen(contractFeeAmount(a, j))}（手数料率 ${Math.round(contractFeeRate(a, j)*100)}%・依頼主負担・合計 ${yen(contractClientTotal(a, j))}）</span></div>
   <div class="listrow"><span>支払条件</span><span>${esc(payTerms)}</span></div>
   <div class="listrow"><span>キャンセル条件</span><span>${esc(cancelPol)}</span></div>
   <div class="listrow"><span>業務範囲・責任範囲</span><span>${esc(scopeText)}</span></div>
@@ -1489,8 +1536,8 @@ function renderClientPay(){
     return `<div class="card"><h3>${esc(j.title)}</h3>
     <div class="listrow"><span>作業者</span><span>${esc(w?w.nickname:"")}</span></div>
     <div class="listrow"><span>報酬</span><span>${yen(j.reward)}</span></div>
-    <div class="listrow"><span>サービス手数料（${Math.round(state.settings.feeRate*100)}%）</span><span>${yen(feeOf(j.reward))}</span></div>
-    <div class="listrow"><span>事前決済額（合計）</span><b>${yen(clientTotal(j.reward))}</b></div>
+    <div class="listrow"><span>サービス手数料（${Math.round(contractFeeRate(a, j)*100)}%）</span><span>${yen(contractFeeAmount(a, j))}</span></div>
+    <div class="listrow"><span>事前決済額（合計）</span><b>${yen(contractClientTotal(a, j))}</b></div>
     <div class="listrow"><span>決済状況</span><span>${pay?esc(pay.status)+(pay.is_test?"（テスト）":""):"テストモード（未実施）"}</span></div>
     <div class="listrow"><span>作業・報酬の状態</span><span>${esc(reportStatusLabel(effStatus(wr)))}</span></div></div>`;
   }).join(""):'<div class="card">契約確定した案件はまだありません。</div>'}
@@ -1503,7 +1550,7 @@ function renderClientPay(){
 function adminPhase2Html(){
   const agreedApps=state.applications.filter(a=>a.status==="contracted");
   let volume=0, feeSales=0;
-  agreedApps.forEach(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); if(j){ volume+=Number(j.reward); feeSales+=feeOf(j.reward); } });
+  agreedApps.forEach(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); if(j){ volume+=contractRewardOf(a, j); feeSales+=contractFeeAmount(a, j); } });
   const nomSales=state.nominations.filter(n=>n.status==="accepted").reduce((s,n)=>s+(n.fee-Math.round(n.fee*n.share)),0);
   const earlySales=state.payoutRequests.reduce((s,r)=>s+Number(r.fee||0),0);
   const captured=state.payments.filter(p=>p.status==="captured");
@@ -1596,7 +1643,11 @@ function renderAdmin(){
   $app.innerHTML=`<h2>管理者画面</h2>${connErrorHtml()}${devNotice()}
   <div class="kpi"><div><b>${users.length}</b>ユーザー</div><div><b>${state.jobs.length}</b>案件</div><div><b>${state.applications.length}</b>応募</div></div>
   <h2>プラットフォーム設定</h2><div class="card">
-  <label>サービス手数料率（%）</label><input type="number" id="ad_fee" value="${Math.round(state.settings.feeRate*100)}" min="0" max="50">
+  <label>サービス手数料（段階制）</label>
+  <p class="tiny">${esc(feeTierText())}<br>境界・率はここで変更できます（新規の案件・契約から適用され、既存契約の金額は契約時のスナップショットで固定されます）。</p>
+  <div class="grid2"><div><label>第1段階：報酬上限（円）</label><input type="number" id="ad_fee_t1_limit" value="${Number(state.settings.feeTier1Limit)}" min="0"></div><div><label>第1段階：手数料率（%）</label><input type="number" id="ad_fee_t1_rate" value="${Math.round(state.settings.feeTier1Rate*100)}" min="0" max="50"></div></div>
+  <div class="grid2"><div><label>第2段階：報酬上限（円）</label><input type="number" id="ad_fee_t2_limit" value="${Number(state.settings.feeTier2Limit)}" min="0"></div><div><label>第2段階：手数料率（%）</label><input type="number" id="ad_fee_t2_rate" value="${Math.round(state.settings.feeTier2Rate*100)}" min="0" max="50"></div></div>
+  <label>第3段階：手数料率（%）（第2段階の上限を超える報酬に適用）</label><input type="number" id="ad_fee_t3_rate" value="${Math.round(state.settings.feeTier3Rate*100)}" min="0" max="50">
   <label>有料指名料（円）※ Phase 2 デモ設定</label><input type="number" id="ad_nom" value="${Number(state.settings.nominationFee)}" min="0">
   <label>指名料の作業者配分（%）</label><input type="number" id="ad_nomshare" value="${Math.round(state.settings.nominationWorkerShare*100)}" min="0" max="100">
   <label>早期払い手数料率（%）※ Phase 2 デモ設定</label><input type="number" id="ad_early" value="${Math.round(state.settings.earlyPayFeeRate*100)}" min="0" max="50">
@@ -1611,8 +1662,17 @@ function renderAdmin(){
   ${footerHtml()}`;
 }
 async function saveSettings(btn){
+  const pct=id=>Math.min(50,Math.max(0,Number(document.getElementById(id).value||0)));
+  const t1Limit=Math.max(0,Number(document.getElementById("ad_fee_t1_limit").value||5000));
+  const t2Limit=Math.max(t1Limit, Number(document.getElementById("ad_fee_t2_limit").value||10000));
+  /* 段階手数料の率は platform_settings にパーセント数値 (例: 20 = 20%) で保存する (004_fee_tiers.sql と同じ形式)。
+     旧 service_fee_rate は互換のため DB に残すが、ここでは更新せず計算にも使わない。 */
   const rows=[
-    ["service_fee_rate", Math.min(50,Math.max(0,Number(document.getElementById("ad_fee").value||10)))/100],
+    ["fee_tier1_limit", t1Limit],
+    ["fee_tier1_rate", pct("ad_fee_t1_rate")],
+    ["fee_tier2_limit", t2Limit],
+    ["fee_tier2_rate", pct("ad_fee_t2_rate")],
+    ["fee_tier3_rate", pct("ad_fee_t3_rate")],
     ["nomination_fee", Math.max(0,Number(document.getElementById("ad_nom").value||1000))],
     ["nomination_worker_share", Math.min(100,Math.max(0,Number(document.getElementById("ad_nomshare").value||80)))/100],
     ["early_pay_fee_rate", Math.min(50,Math.max(0,Number(document.getElementById("ad_early").value||3)))/100],
@@ -1621,7 +1681,7 @@ async function saveSettings(btn){
   ];
   await busy(btn, async ()=>{
     for(const [key,value] of rows){
-      const { error } = await sb.from("platform_settings").update({ value:value }).eq("key", key);
+      const { error } = await sb.from("platform_settings").upsert({ key:key, value:value }, { onConflict:"key" });
       if(error){ setConnError(error); alert("サーバーに接続できませんでした。設定を保存できませんでした（管理者権限が必要です）。"); render(); return; }
     }
     await refreshAll(); toast("設定を保存しました"); render();
