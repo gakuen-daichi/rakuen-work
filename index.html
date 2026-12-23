@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>楽縁WORK（RAKUEN WORK）| 働く場所にも、いい縁を。</title>
+<meta name="description" content="清掃・設備点検・水質調査・配送・軽作業など、地域の現場仕事をつなぐ業務委託マッチングサービス楽縁WORKのPhase 1開発版です。">
+<style>
+:root{
+  --main:#75C9C0; --main-dark:#3E8F87; --mint:#DDF3EF; --bg:#F5F8F7; --white:#FFFFFF;
+  --gold:#E8B967; --text:#344A48; --sub:#6C8985; --border:#E5EFEC; --danger:#D9534F; --warn:#FFF6E0;
+  --radius:16px; --shadow:0 4px 18px rgba(62,143,135,.10);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--text);line-height:1.6;padding-bottom:84px}
+a{color:var(--main-dark)}
+button,input,select,textarea{font:inherit}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+header.top{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.96);border-bottom:1px solid var(--border);backdrop-filter:blur(6px)}
+.top-in{max-width:760px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.logo{font-weight:900;font-size:22px;letter-spacing:.02em;color:var(--text);text-decoration:none}
+.logo span{color:var(--main-dark)}
+.logo small{display:block;font-size:11px;color:var(--sub);font-weight:600;letter-spacing:.08em}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--main);background:var(--main);color:#fff;font-weight:700;border-radius:999px;padding:11px 18px;cursor:pointer;text-decoration:none;min-height:48px}
+.btn:hover{filter:brightness(.97)}
+.btn.sub{background:#fff;color:var(--main-dark)}
+.btn.ghost{background:#fff;color:var(--text);border-color:var(--border)}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:#4a3510}
+.btn.danger{background:#fff;color:var(--danger);border-color:#f0c4c2}
+.btn.small{min-height:40px;padding:7px 13px;font-size:14px}
+.btn.block{width:100%}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.card{background:var(--white);border:1px solid var(--border);border-radius:var(--radius);padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+.card.flat{box-shadow:none}
+.hero{background:linear-gradient(180deg,var(--mint),#fff);border:1px solid var(--border);border-radius:22px;padding:28px 20px;margin:18px 0;text-align:center}
+.hero h1{font-size:28px;line-height:1.35;margin:8px 0}
+.hero p{color:var(--sub)}
+.badge{display:inline-block;background:var(--mint);color:var(--main-dark);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
+.badge.gold{background:#FDF0D3;color:#7A5A12}
+.badge.gray{background:#EEF3F1;color:var(--sub)}
+.badge.red{background:#FDECEA;color:var(--danger)}
+h2{font-size:20px;margin:22px 0 8px} h3{font-size:17px;margin:14px 0 6px}
+.muted{color:var(--sub);font-size:14px}.small{font-size:13px}.tiny{font-size:12px;color:var(--sub)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:560px){.grid2{grid-template-columns:1fr}}
+.cat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.cat{background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px;font-weight:700}
+.cat.disabled{opacity:.55}
+.reward{font-size:26px;font-weight:900;color:var(--main-dark)}
+.reward small{font-size:13px;color:var(--sub);font-weight:600}
+.job{cursor:pointer}.job:hover{border-color:var(--main)}
+label{display:block;font-weight:700;margin:14px 0 5px;font-size:14px}
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],input[type=time],input[type=tel],select,textarea{width:100%;border:1px solid var(--border);border-radius:12px;padding:12px;background:#fff;color:var(--text)}
+textarea{min-height:96px;resize:vertical}
+.check{display:flex;gap:8px;align-items:flex-start;font-weight:500}
+.check input{margin-top:5px;width:18px;height:18px}
+.bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:1px solid var(--border);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+.bottomnav-in{max-width:760px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+.bottomnav button{background:none;border:0;padding:8px 2px;font-size:12px;font-weight:700;color:var(--sub);cursor:pointer;border-radius:10px}
+.bottomnav button.active{color:var(--main-dark);background:var(--mint)}
+.notice{background:var(--warn);border:1px solid #F1D48A;border-radius:12px;padding:12px 14px;font-size:14px}
+.info{background:var(--mint);border-radius:12px;padding:12px 14px;font-size:14px}
+.modal{position:fixed;inset:0;background:rgba(52,74,72,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.modal-box{background:#fff;width:min(760px,100%);max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:22px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:80;background:var(--text);color:#fff;padding:11px 16px;border-radius:999px;font-size:14px;box-shadow:var(--shadow);max-width:92vw;text-align:center}
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.kpi div{background:#fff;border:1px solid var(--border);border-radius:14px;padding:12px;text-align:center}
+.kpi b{font-size:22px;display:block;color:var(--main-dark)}
+.listrow{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--border);padding:12px 0}
+.listrow:first-child{border-top:0}
+hr.sep{border:0;border-top:1px solid var(--border);margin:16px 0}
+.stars{color:var(--gold);font-weight:900}
+.footer{color:var(--sub);font-size:13px;padding:28px 0 10px;text-align:center}
+details{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:8px 0}
+summary{font-weight:700;cursor:pointer}
+.taglist{display:flex;flex-wrap:wrap;gap:6px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <a class="logo" href="#" onclick="go('home');return false;">楽縁<span>WORK</span><small>RAKUEN WORK</small></a>
+  <div id="headerActions"></div>
+</div></header>
+<main class="wrap" id="app" aria-live="polite"></main>
+<div id="modalRoot"></div>
+<div id="navRoot"></div>
+<script>
+"use strict";
+/* ============================================================
+   楽縁WORK Phase 1 (GitHub Pages 検証版)
+   - データ保存: localStorage (キー rakuen_work_v1)
+   - これは Supabase 移行前の検証用です。本番DBではありません。
+   - パスワードは平文保存せず、簡易ハッシュ化して保存します。
+     ※ 簡易ハッシュは検証用です。本番では Supabase Auth の
+       bcrypt 等の安全な認証基盤へ移行します (docs/architecture.md)。
+   - 本番決済・本人確認・電子契約は実装していません。
+   ============================================================ */
+const LS_KEY = "rakuen_work_v1";
+const $app = document.getElementById("app");
+const $nav = document.getElementById("navRoot");
+const $header = document.getElementById("headerActions");
+const $modal = document.getElementById("modalRoot");
+
+function esc(v){ if(v===null||v===undefined) return ""; return String(v).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function yen(n){ return "¥" + Number(n||0).toLocaleString("ja-JP"); }
+function uid(){ return "id_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,9); }
+/* 簡易ハッシュ (検証用。本番は Supabase Auth を使用) */
+function hashPw(pw){ let h1=5381,h2=52711; const s="rakuen::"+String(pw||""); for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); h1=((h1<<5)+h1+c)>>>0; h2=((h2<<5)+h2-c)>>>0; } return "h"+h1.toString(16)+"_"+h2.toString(16)+"_"+s.length; }
+function futureDate(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
+function fmtDate(iso){ if(!iso) return "—"; const d=new Date(iso+"T00:00:00"); if(isNaN(d)) return esc(iso); return d.toLocaleDateString("ja-JP",{month:"long",day:"numeric",weekday:"short"}); }
+function nowIso(){ return new Date().toISOString(); }
+function stars(r){ const n=Math.round(Number(r||0)); return "★".repeat(n)+"☆".repeat(Math.max(0,5-n)); }
+
+const DEFAULT_CATEGORIES = [
+  {id:"cleaning", name:"清掃・定期清掃", enabled:true},
+  {id:"inspection", name:"設備点検・調査", enabled:true},
+  {id:"water", name:"水質調査・サンプル回収", enabled:true},
+  {id:"delivery", name:"配送・軽貨物", enabled:true},
+  {id:"lightwork", name:"軽作業・その他", enabled:true},
+  {id:"construction", name:"建設・土木関係", enabled:false}
+];
+const DEFAULT_SETTINGS = { feeRate:0.10, nominationFee:1000, nominationWorkerShare:0.8, earlyPayFeeRate:0.03, rankingMinReviews:10, autoConfirmHours:48 };
+
+function seedState(){
+  const pw = hashPw("test1234");
+  const workerId="user_worker_test", clientId="user_client_test", adminId="user_admin_test", client2Id="user_client2_test";
+  const users=[
+    {id:workerId,email:"worker@test.jp",passHash:pw,nickname:"テスト作業者 たろう",role:"worker",phone:"090-0000-0001",status:"active",identityStatus:"未申請",createdAt:nowIso(),termsAgreedAt:nowIso(),rating:4.6,reviewCount:12,completedCount:18,
+     workerProfile:{bio:"水質調査・清掃・軽作業の経験があります。丁寧で時間厳守を心がけています。",area:"大阪府堺市",categories:["water","cleaning","lightwork"],qualifications:"普通自動車免許",experienceYears:3,availability:"平日・土日 9:00-18:00",hasVehicle:true,hasTools:true}},
+    {id:clientId,email:"client@test.jp",passHash:pw,nickname:"テスト依頼主",role:"client",phone:"06-0000-0001",status:"active",identityStatus:"未申請",createdAt:nowIso(),termsAgreedAt:nowIso(),rating:4.8,reviewCount:15,completedCount:22,
+     clientProfile:{company:"楽縁テスト設備サービス",businessType:"法人",contactName:"羽原 テスト",address:"大阪府堺市",phone:"06-0000-0001",description:"設備点検・水質調査を中心に現場仕事を依頼しています。"}},
+    {id:client2Id,email:"client2@test.jp",passHash:pw,nickname:"サンプル清掃会社",role:"client",phone:"06-0000-0002",status:"active",identityStatus:"未申請",createdAt:nowIso(),termsAgreedAt:nowIso(),rating:4.5,reviewCount:9,completedCount:11,
+     clientProfile:{company:"サンプル清掃サービス",businessType:"個人事業主",contactName:"担当 サンプル",address:"大阪府大阪市",phone:"06-0000-0002",description:"マンション・店舗の定期清掃を依頼しています。"}},
+    {id:adminId,email:"admin@test.jp",passHash:pw,nickname:"運営管理者",role:"admin",phone:"",status:"active",identityStatus:"確認済み",createdAt:nowIso(),termsAgreedAt:nowIso(),rating:0,reviewCount:0,completedCount:0,workerProfile:{},clientProfile:{}}
+  ];
+  function job(o){ return Object.assign({id:uid()+Math.random().toString(36).slice(2,6),status:"published",createdAt:nowIso(),breakMinutes:60,tax:"税込",capacity:1,deadline:futureDate(5),qualification:"特になし",experience:"未経験歓迎",clothing:"動きやすい服装",tools:"不要（現場で貸与）",vehicleRequired:false,transportFee:"実費支給（上限あり）",parking:"近隣コインパーキングあり",notes:"開始10分前に集合してください。",cancelPolicy:"前日までの連絡はキャンセル可。当日キャンセルは運営へご相談ください。",beginnerOk:true,isSingle:true},o); }
+  const jobs=[
+    job({clientId:clientId,clientName:"楽縁テスト設備サービス",title:"水質調査のサンプル回収サポート（堺市）",categoryId:"water",description:"堺市内の施設を巡回し、水質調査用のサンプル回収と記録票の記入をお願いします。先輩スタッフの手順書に沿って作業します。",workPlace:"大阪府堺市堺区",meetingPlace:"堺市内の集合地点（採用後に詳細共有）",date:futureDate(4),startTime:"09:00",endTime:"16:00",reward:11000,rewardType:"日給"}),
+    job({clientId:client2Id,clientName:"サンプル清掃サービス",title:"マンション共用部の定期清掃",categoryId:"cleaning",description:"マンションのエントランス・廊下・ゴミ置き場の清掃です。道具は現場にあります。",workPlace:"大阪府大阪市住吉区",meetingPlace:"現地集合",date:futureDate(3),startTime:"08:00",endTime:"12:00",reward:5500,rewardType:"案件単価",breakMinutes:0}),
+    job({clientId:clientId,clientName:"楽縁テスト設備サービス",title:"設備点検の目視確認・写真記録補助",categoryId:"inspection",description:"受水槽・設備の目視点検に同行し、チェックリスト記入と写真記録を補助していただきます。資格不要、未経験歓迎。",workPlace:"大阪府大阪市",meetingPlace:"現地集合",date:futureDate(6),startTime:"09:30",endTime:"15:30",reward:10000,rewardType:"日給"}),
+    job({clientId:client2Id,clientName:"サンプル清掃サービス",title:"軽貨物配送ドライバー補助（短時間）",categoryId:"delivery",description:"軽バンでの配送に同行し、荷物の積み下ろしと伝票確認を補助します。車両不要（同乗のみ）。",workPlace:"大阪府東大阪市",meetingPlace:"営業所集合",date:futureDate(5),startTime:"13:00",endTime:"18:00",reward:1200,rewardType:"時給",vehicleRequired:false}),
+    job({clientId:clientId,clientName:"楽縁テスト設備サービス",title:"倉庫内 軽作業（仕分け・梱包）",categoryId:"lightwork",description:"倉庫内で商品の仕分けと梱包を行う軽作業です。単発・未経験歓迎。",workPlace:"大阪府堺市北区",meetingPlace:"現地集合",date:futureDate(2),startTime:"10:00",endTime:"17:00",reward:9500,rewardType:"日給",isSingle:true})
+  ];
+  return { version:1, users, jobs, applications:[], notifications:[], categories:JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)), settings:Object.assign({},DEFAULT_SETTINGS), session:{userId:null}, seq:1 };
+}
+function loadState(){ try{ const raw=localStorage.getItem(LS_KEY); if(!raw) { const s=seedState(); localStorage.setItem(LS_KEY,JSON.stringify(s)); return s; } const s=JSON.parse(raw); if(!s.users||!s.jobs) throw new Error("bad state"); return s; }catch(e){ const s=seedState(); localStorage.setItem(LS_KEY,JSON.stringify(s)); return s; } }
+let state = loadState();
+function save(){ localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+function currentUser(){ return state.users.find(u=>u.id===state.session.userId)||null; }
+function catName(id){ const c=state.categories.find(c=>c.id===id); return c?c.name:"その他"; }
+function catEnabled(id){ const c=state.categories.find(c=>c.id===id); return c?!!c.enabled:false; }
+function clientOf(job){ return state.users.find(u=>u.id===job.clientId)||null; }
+function feeOf(reward){ return Math.round(Number(reward||0)*Number(state.settings.feeRate||0)); }
+function workerReceive(reward){ return Number(reward||0); /* 作業者報酬は案件報酬額。依頼主は報酬+手数料を支払う表示 */ }
+function clientTotal(reward){ return Number(reward||0)+feeOf(reward); }
+function notify(userId,type,message,jobId){ state.notifications.unshift({id:uid(),userId,type,message,jobId:jobId||null,read:false,createdAt:nowIso()}); }
+function unreadCount(uidv){ return state.notifications.filter(n=>n.userId===uidv&&!n.read).length; }
+function toast(msg){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2800); }
+
+/* ---------- Routing / Layout ---------- */
+let view = "home"; let viewParam = null; let searchState = {q:"",cat:"",area:"",date:"",type:"",beginner:false,noVehicle:false,single:""};
+function go(v,param){ view=v; viewParam=param||null; window.scrollTo(0,0); render(); }
+function renderHeader(){
+  const u=currentUser();
+  if(!u){ $header.innerHTML = `<button class="btn sub small" onclick="go('login')">ログイン</button> <button class="btn small" onclick="go('register')">無料登録</button>`; }
+  else { const un=unreadCount(u.id); $header.innerHTML = `<button class="btn ghost small" onclick="go('notifications')">通知${un?`（${un}）`:""}</button> <span class="badge">${esc(u.nickname)}</span>`; }
+}
+function renderNav(){
+  const u=currentUser();
+  if(!u){ $nav.innerHTML=""; return; }
+  let items=[];
+  if(u.role==="worker") items=[["workerHome","ホーム"],["search","仕事を探す"],["myJobs","仕事の管理"],["mypage","マイページ"]];
+  else if(u.role==="client") items=[["clientHome","ホーム"],["clientJobs","案件管理"],["applicants","応募者"],["mypage","マイページ"]];
+  else items=[["workerHome","ホーム"],["search","仕事を探す"],["admin","管理者"],["mypage","マイページ"]];
+  $nav.innerHTML = `<nav class="bottomnav"><div class="bottomnav-in">${items.map(([v,l])=>`<button class="${view===v?'active':''}" onclick="go('${v}')">${l}</button>`).join("")}</div></nav>`;
+}
+function render(){
+  renderHeader(); renderNav();
+  const u=currentUser();
+  if(view==="login") return renderLogin();
+  if(view==="register") return renderRegister();
+  if(view==="terms") return renderDoc("terms");
+  if(view==="privacy") return renderDoc("privacy");
+  if(view==="jobDetail") return renderJobDetail(viewParam);
+  if(view==="jobForm") return renderJobForm(viewParam);
+  if(view==="contract") return renderContract(viewParam);
+  if(view==="notifications") return renderNotifications();
+  if(view==="admin") { if(!u||u.role!=="admin") return renderLanding(); return renderAdmin(); }
+  if(!u) return renderLanding();
+  if(view==="search") return renderSearch();
+  if(view==="myJobs") return renderMyJobs();
+  if(view==="mypage") return renderMypage();
+  if(view==="profileEdit") return renderProfileEdit();
+  if(view==="clientJobs") return renderClientJobs();
+  if(view==="applicants") return renderApplicants();
+  if(view==="clientHome" && u.role==="client") return renderClientHome();
+  if(u.role==="client") return renderClientHome();
+  if(u.role==="admin") return renderAdmin();
+  return renderWorkerHome();
+}
+function footerHtml(){ return `<div class="footer"><a href="#" onclick="go('terms');return false;">利用規約</a> ・ <a href="#" onclick="go('privacy');return false;">プライバシーポリシー</a><br>楽縁WORK Phase 1 開発版（データはこの端末のブラウザ内に保存されます）</div>`; }
+function devNotice(){ return `<div class="notice"><b>開発版について：</b>これは Phase 1 の動作検証版です。データ保存はこの端末のブラウザ内（localStorage）で、本番データベース（Supabase）ではありません。本番決済・本人確認・電子契約は未実装で、表示はテストモードです。</div>`; }
+
+/* ---------- Landing ---------- */
+function renderLanding(){
+  const jobs=state.jobs.filter(j=>j.status==="published"&&catEnabled(j.categoryId)).slice(0,3);
+  $app.innerHTML = `
+  <section class="hero"><span class="badge">業務委託・現場仕事マッチング</span><h1>働く場所にも、<br>いい縁を。</h1><p>清掃、設備点検、水質調査、配送、軽作業など、地域の現場仕事と働きたい人をつなぎます。</p>
+  <div class="grid2"><button class="btn block" onclick="go('register')">仕事を探す</button><button class="btn sub block" onclick="go('register')">仕事を依頼する</button></div>
+  <p class="small">すでに登録済みの方は <a href="#" onclick="go('login');return false;">ログイン</a></p></section>
+  ${devNotice()}
+  <h2>サービスの説明</h2><div class="card"><p>楽縁WORKは、企業・個人事業主・現場事業者と、仕事を受けたい個人をつなぐプラットフォームです。単発の仕事から継続的な業務委託まで対応を目指します。基本無料で利用でき、依頼主と作業者が直接契約するモデルを基本とします。</p></div>
+  <h2>仕事カテゴリー</h2><div class="cat-grid">${state.categories.map(c=>`<div class="cat ${c.enabled?'':'disabled'}">${esc(c.name)}${c.enabled?'':'<div class="tiny">現在、公開を停止しています</div>'}</div>`).join("")}</div>
+  <p class="tiny">※ 建設・土木関係は、職業安定法・労働者派遣法・建設業法などの適用関係を専門家が確認するまで募集公開を無効にしています。</p>
+  <h2>新着案件</h2>${jobs.length?jobs.map(jobCard).join(""):'<div class="card">新着案件はまだありません。</div>'}
+  <h2>利用方法</h2><div class="card"><ol><li>無料登録し、作業者または依頼主プロフィールを作る</li><li>依頼主が案件を掲載／作業者が案件を検索して応募</li><li>日程・条件を調整し、双方が契約内容を確認・同意</li><li>作業実施・完了報告・相互評価（Phase 2以降で順次実装）</li></ol></div>
+  <h2>安心・安全への取り組み</h2><div class="card"><ul><li>応募しただけでは契約・決済は発生しません</li><li>契約内容を双方が確認した履歴を保存します</li><li>本人確認書類は一般公開しません（本番では非公開ストレージで管理）</li><li>カード・銀行口座情報は自社DBに保存せず、決済事業者の仕組みを使います（Phase 3）</li></ul></div>
+  <h2>よくある質問</h2>
+  <details><summary>利用は無料ですか？</summary><p>基本機能は無料です。一部機能を有料化できる構造にしています。有料指名などは金額を事前に表示します。</p></details>
+  <details><summary>応募したらすぐ契約になりますか？</summary><p>いいえ。応募だけでは契約成立や決済は発生しません。双方の条件合意と契約確認が必要です。</p></details>
+  <details><summary>報酬はいつ支払われますか？</summary><p>本番では通常は毎週金曜日の週払いを基本とし、早期払いは有料オプションとして設計しています。Phase 1では決済はテストモードで未実施です。</p></details>
+  ${footerHtml()}`;
+}
+function jobCard(j){
+  const c=clientOf(j); const apps=state.applications.filter(a=>a.jobId===j.id);
+  return `<article class="card job" onclick="go('jobDetail','${j.id}')"><div style="display:flex;justify-content:space-between;gap:10px"><span class="badge">${esc(catName(j.categoryId))}</span><span class="tiny">${esc(fmtDate(j.date))}</span></div>
+  <h3>${esc(j.title)}</h3><div class="reward">${yen(j.reward)}<small> / ${esc(j.rewardType)}</small></div>
+  <p class="muted">${esc(j.workPlace)} ・ ${esc(j.startTime)}〜${esc(j.endTime)} ・ 募集 ${Number(j.capacity)}名 ・ 応募 ${apps.length}件<br>依頼主：${esc(j.clientName|| (c?c.nickname:""))} ${c?`<span class="stars">${stars(c.rating)}</span> ${Number(c.rating||0).toFixed(1)}（${Number(c.reviewCount||0)}件）`:""}</p></article>`;
+}
+
+/* ---------- Auth ---------- */
+function renderLogin(){
+  $app.innerHTML=`<h2>ログイン</h2><div class="card">
+  <label>メールアドレス</label><input type="email" id="li_email" autocomplete="email" placeholder="you@example.jp">
+  <label>パスワード</label><input type="password" id="li_pw" autocomplete="current-password">
+  <p><button class="btn block" onclick="doLogin()">ログイン</button></p>
+  <p class="small">アカウントがない方は <a href="#" onclick="go('register');return false;">無料登録</a></p></div>
+  <div class="info"><b>テストアカウント（パスワードは全て test1234）</b><br>作業者：worker@test.jp<br>依頼主：client@test.jp<br>管理者：admin@test.jp</div>
+  ${footerHtml()}`;
+}
+function doLogin(){
+  const email=document.getElementById("li_email").value.trim().toLowerCase(); const pw=document.getElementById("li_pw").value;
+  const u=state.users.find(x=>x.email.toLowerCase()===email);
+  if(!u||u.passHash!==hashPw(pw)){ alert("メールアドレスまたはパスワードが違います。"); return; }
+  if(u.status==="suspended"){ alert("このアカウントは停止中です。運営にお問い合わせください。"); return; }
+  state.session.userId=u.id; save(); toast("ログインしました"); go(u.role==="client"?"clientHome":u.role==="admin"?"admin":"workerHome");
+}
+function doLogout(){ state.session.userId=null; save(); go("home"); toast("ログアウトしました"); }
+function renderRegister(){
+  $app.innerHTML=`<h2>無料登録</h2><div class="card">
+  <label>利用区分</label><select id="rg_role"><option value="worker">作業者（仕事を受けたい）</option><option value="client">依頼主（仕事を依頼したい）</option></select>
+  <label>ニックネーム</label><input type="text" id="rg_nick" placeholder="例：さかい たろう">
+  <label>メールアドレス</label><input type="email" id="rg_email" autocomplete="email">
+  <label>パスワード</label><input type="password" id="rg_pw" autocomplete="new-password"><p class="tiny">8文字以上を推奨します。検証版では簡易ハッシュ化してこの端末内にのみ保存します。</p>
+  <label>電話番号（任意）</label><input type="tel" id="rg_phone">
+  <label class="check"><input type="checkbox" id="rg_terms"><span><a href="#" onclick="go('terms');return false;">利用規約</a> と <a href="#" onclick="go('privacy');return false;">プライバシーポリシー</a> に同意します（必須）</span></label>
+  <p><button class="btn block" onclick="doRegister()">登録する</button></p></div>${footerHtml()}`;
+}
+function doRegister(){
+  const role=document.getElementById("rg_role").value; const nick=document.getElementById("rg_nick").value.trim(); const email=document.getElementById("rg_email").value.trim().toLowerCase(); const pw=document.getElementById("rg_pw").value; const phone=document.getElementById("rg_phone").value.trim(); const terms=document.getElementById("rg_terms").checked;
+  if(!nick||!email||!pw) return alert("ニックネーム・メール・パスワードを入力してください。");
+  if(pw.length<8) return alert("パスワードは8文字以上にしてください。");
+  if(!terms) return alert("利用規約への同意が必要です。");
+  if(state.users.some(u=>u.email.toLowerCase()===email)) return alert("このメールアドレスは既に登録されています。");
+  const u={id:uid(),email,passHash:hashPw(pw),nickname:nick,role,phone,status:"active",identityStatus:"未申請",createdAt:nowIso(),termsAgreedAt:nowIso(),rating:0,reviewCount:0,completedCount:0,workerProfile:{bio:"",area:"",categories:[],qualifications:"",experienceYears:0,availability:"",hasVehicle:false,hasTools:false},clientProfile:{company:"",businessType:"個人事業主",contactName:"",address:"",phone:phone,description:""}};
+  state.users.push(u); state.session.userId=u.id; save(); toast("登録しました。プロフィールを入力してください。"); go("profileEdit");
+}
+function renderDoc(kind){
+  const terms = kind==="terms";
+  $app.innerHTML=`<h2>${terms?"利用規約":"プライバシーポリシー"}（開発版ドラフト）</h2><div class="card">
+  ${terms?`<p>本規約は楽縁WORKの利用条件を定める開発版ドラフトであり、本番公開前に専門家による確認が必要です。</p><ol><li>本サービスは業務委託・現場仕事のマッチング、契約手続き支援、評価管理等を提供します。</li><li>依頼主と作業者は直接契約するモデルを基本とし、実際の業務内容・指揮命令関係・契約実態によって法的な扱いが異なる場合があります。</li><li>応募のみでは契約は成立しません。双方の条件合意と契約内容の確認・同意が必要です。</li><li>チェックボックスによる確認は、法的に有効な電子署名と断定するものではありません。</li><li>禁止行為：虚偽登録、虚偽案件、無断欠勤、報酬の不払い、不適切な言動など。違反の程度に応じて警告・制限・アカウント停止を行う場合があります（病気・事故・災害等の正当な事情を考慮します）。</li><li>決済は Phase 3 で決済事業者の承認後に有効化します。それまではテストモードです。</li></ol>`
+  :`<p>本ポリシーは開発版ドラフトであり、本番公開前に専門家による確認が必要です。</p><ol><li>取得情報：メールアドレス、ニックネーム、プロフィール、案件・応募・契約情報など、サービス提供に必要な範囲。</li><li>本人確認書類は一般公開せず、非公開で管理します。</li><li>カード情報・銀行口座情報は自社データベースに直接保存せず、決済事業者の安全な仕組みを利用します。</li><li>メッセージは関係する当事者だけが閲覧できるよう制御します（本番は Supabase RLS で実装）。</li><li>個人情報の保存期間・削除方針を設定し、アカウント削除・退会処理を用意します。</li></ol>`}
+  <p><button class="btn sub" onclick="history.length?go('${currentUser()?'mypage':'home'}'):go('home')">戻る</button></p></div>${footerHtml()}`;
+}
+
+/* ---------- Worker ---------- */
+function renderWorkerHome(){
+  const u=currentUser(); const published=state.jobs.filter(j=>j.status==="published"&&catEnabled(j.categoryId));
+  const myApps=state.applications.filter(a=>a.workerId===u.id);
+  const contracted=myApps.filter(a=>a.status==="contracted");
+  const confirmedReward=contracted.reduce((s,a)=>{ const j=state.jobs.find(x=>x.id===a.jobId); return s+(j?Number(j.reward):0); },0);
+  $app.innerHTML=`<h2>こんにちは、${esc(u.nickname)}さん</h2>${devNotice()}
+  <div class="kpi"><div><b>${myApps.filter(a=>["applied","negotiating","agreed"].includes(a.status)).length}</b>応募中</div><div><b>${contracted.length}</b>契約確定済み</div><div><b>${unreadCount(u.id)}</b>未確認の通知</div></div>
+  <div class="card"><div class="listrow"><span>確定報酬（契約確定分）</span><b>${yen(confirmedReward)}</b></div><div class="listrow"><span>次回振込予定日</span><span class="muted">週払い（金曜）・Phase 2で表示</span></div><div class="listrow"><span>自分の口コミ評価</span><span><span class="stars">${stars(u.rating)}</span> ${Number(u.rating||0).toFixed(1)}（${Number(u.reviewCount||0)}件）／完了 ${Number(u.completedCount||0)}件</span></div></div>
+  <h2>おすすめ・新着案件</h2>${published.length?published.slice(0,5).map(jobCard).join(""):'<div class="card">案件はまだありません。</div>'}
+  <p><button class="btn block" onclick="go('search')">仕事を探す</button></p>${footerHtml()}`;
+}
+function renderSearch(){
+  const s=searchState;
+  let jobs=state.jobs.filter(j=>j.status==="published"&&catEnabled(j.categoryId));
+  if(s.q){ const q=s.q.toLowerCase(); jobs=jobs.filter(j=>(j.title+" "+j.description+" "+j.workPlace).toLowerCase().includes(q)); }
+  if(s.cat) jobs=jobs.filter(j=>j.categoryId===s.cat);
+  if(s.area){ const a=s.area.toLowerCase(); jobs=jobs.filter(j=>j.workPlace.toLowerCase().includes(a)); }
+  if(s.date) jobs=jobs.filter(j=>j.date===s.date);
+  if(s.type) jobs=jobs.filter(j=>j.rewardType===s.type);
+  if(s.beginner) jobs=jobs.filter(j=>j.beginnerOk);
+  if(s.noVehicle) jobs=jobs.filter(j=>!j.vehicleRequired);
+  if(s.single==="single") jobs=jobs.filter(j=>j.isSingle); if(s.single==="recurring") jobs=jobs.filter(j=>!j.isSingle);
+  $app.innerHTML=`<h2>仕事を探す</h2><div class="card flat">
+  <label>キーワード</label><input type="text" id="sq" value="${esc(s.q)}" placeholder="例：水質、清掃、堺市" oninput="searchState.q=this.value;renderSearchResults()">
+  <div class="grid2"><div><label>カテゴリー</label><select id="scat" onchange="searchState.cat=this.value;renderSearchResults()"><option value="">すべて</option>${state.categories.filter(c=>c.enabled).map(c=>`<option value="${c.id}" ${s.cat===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
+  <div><label>エリア</label><input type="text" id="sarea" value="${esc(s.area)}" placeholder="例：堺市" oninput="searchState.area=this.value;renderSearchResults()"></div></div>
+  <div class="grid2"><div><label>作業日</label><input type="date" id="sdate" value="${esc(s.date)}" onchange="searchState.date=this.value;renderSearchResults()"></div>
+  <div><label>報酬形式</label><select id="stype" onchange="searchState.type=this.value;renderSearchResults()"><option value="">すべて</option>${["日給","時給","案件単価"].map(t=>`<option ${s.type===t?"selected":""}>${t}</option>`).join("")}</select></div></div>
+  <label class="check"><input type="checkbox" ${s.beginner?"checked":""} onchange="searchState.beginner=this.checked;renderSearchResults()"> 未経験歓迎のみ</label>
+  <label class="check"><input type="checkbox" ${s.noVehicle?"checked":""} onchange="searchState.noVehicle=this.checked;renderSearchResults()"> 車両不要のみ</label>
+  <label>単発 / 継続</label><select onchange="searchState.single=this.value;renderSearchResults()"><option value="">すべて</option><option value="single" ${s.single==="single"?"selected":""}>単発</option><option value="recurring" ${s.single==="recurring"?"selected":""}>継続案件</option></select>
+  </div><div id="searchResults"></div>${footerHtml()}`;
+  renderSearchResults(jobs);
+}
+function renderSearchResults(pre){
+  const el=document.getElementById("searchResults"); if(!el) return;
+  /* 再描画時は現在の検索条件で再計算する (入力欄は renderSearch 側で保持されるためここでは結果のみ更新) */
+  let jobs=pre;
+  if(!jobs){ const s=searchState; jobs=state.jobs.filter(j=>j.status==="published"&&catEnabled(j.categoryId));
+    if(s.q){ const q=s.q.toLowerCase(); jobs=jobs.filter(j=>(j.title+" "+j.description+" "+j.workPlace).toLowerCase().includes(q)); }
+    if(s.cat) jobs=jobs.filter(j=>j.categoryId===s.cat); if(s.area) jobs=jobs.filter(j=>j.workPlace.toLowerCase().includes(s.area.toLowerCase()));
+    if(s.date) jobs=jobs.filter(j=>j.date===s.date); if(s.type) jobs=jobs.filter(j=>j.rewardType===s.type);
+    if(s.beginner) jobs=jobs.filter(j=>j.beginnerOk); if(s.noVehicle) jobs=jobs.filter(j=>!j.vehicleRequired);
+    if(s.single==="single") jobs=jobs.filter(j=>j.isSingle); if(s.single==="recurring") jobs=jobs.filter(j=>!j.isSingle);
+  }
+  el.innerHTML = `<p class="muted">${jobs.length}件の案件</p>` + (jobs.length?jobs.map(jobCard).join(""):'<div class="card">条件に合う案件が見つかりませんでした。</div>');
+}
+function renderJobDetail(id){
+  const j=state.jobs.find(x=>x.id===id); if(!j){ $app.innerHTML=`<div class="card">案件が見つかりません。</div>`; return; }
+  const u=currentUser(); const c=clientOf(j); const myApp=u?state.applications.find(a=>a.jobId===j.id&&a.workerId===u.id):null;
+  $app.innerHTML=`<button class="btn ghost small" onclick="go('${u&&u.role==='client'?'clientJobs':'search'}')">← 一覧へ戻る</button>
+  <div class="card"><span class="badge">${esc(catName(j.categoryId))}</span> ${j.beginnerOk?'<span class="badge gold">未経験歓迎</span>':''} ${j.isSingle?'<span class="badge gray">単発</span>':'<span class="badge gray">継続</span>'}
+  <h2 style="margin-top:8px">${esc(j.title)}</h2><div class="reward">${yen(j.reward)}<small> / ${esc(j.rewardType)}（${esc(j.tax)}）</small></div>
+  <div class="info">依頼主が支払う合計：<b>${yen(clientTotal(j.reward))}</b>（報酬 ${yen(j.reward)} ＋ サービス手数料 ${yen(feeOf(j.reward))}／手数料率 ${Math.round(state.settings.feeRate*100)}%）<br>作業者の受取予定報酬：<b>${yen(workerReceive(j.reward))}</b></div>
+  <p>${esc(j.description)}</p><hr class="sep">
+  <div class="listrow"><span>作業日・時間</span><b>${esc(fmtDate(j.date))} ${esc(j.startTime)}〜${esc(j.endTime)}（休憩 ${Number(j.breakMinutes)}分）</b></div>
+  <div class="listrow"><span>勤務場所 / 集合場所</span><span>${esc(j.workPlace)} / ${esc(j.meetingPlace)}</span></div>
+  <div class="listrow"><span>募集人数 / 応募締切</span><span>${Number(j.capacity)}名 / ${esc(fmtDate(j.deadline))}</span></div>
+  <div class="listrow"><span>必要資格 / 経験条件</span><span>${esc(j.qualification)} / ${esc(j.experience)}</span></div>
+  <div class="listrow"><span>服装 / 道具</span><span>${esc(j.clothing)} / ${esc(j.tools)}</span></div>
+  <div class="listrow"><span>車両 / 交通費 / 駐車場</span><span>${j.vehicleRequired?"車両が必要":"車両不要"} / ${esc(j.transportFee)} / ${esc(j.parking)}</span></div>
+  <div class="listrow"><span>依頼主</span><span>${esc(j.clientName||"")} ${c?`<span class="stars">${stars(c.rating)}</span> ${Number(c.rating||0).toFixed(1)}（${Number(c.reviewCount||0)}件）`:""}</span></div>
+  <p><b>注意事項：</b>${esc(j.notes)}<br><b>キャンセル条件：</b>${esc(j.cancelPolicy)}</p>
+  ${!u?`<button class="btn block" onclick="go('login')">ログインして応募する</button>`: u.role==="worker" ? (myApp?`<div class="info">この案件には応募済みです（状態：${esc(appStatusLabel(myApp.status))}）。「仕事の管理」から確認できます。</div><button class="btn block" onclick="go('myJobs')">仕事の管理を見る</button>`:`<label>応募メッセージ</label><textarea id="apply_msg" placeholder="自己PRや希望を書いてください"></textarea><p><button class="btn block" onclick="doApply('${j.id}')">この案件に応募する</button></p><p class="tiny">応募しただけでは契約成立や決済は発生しません。</p>`) : `<div class="info">作業者アカウントでログインすると応募できます。</div>`}
+  </div>${footerHtml()}`;
+}
+function appStatusLabel(s){ return {applied:"応募中",negotiating:"日程・条件調整中",agreed:"条件合意",rejected:"不採用",contracted:"契約確定",hired:"採用"}[s]||s; }
+function doApply(jobId){
+  const u=currentUser(); const msg=document.getElementById("apply_msg").value.trim();
+  if(state.applications.some(a=>a.jobId===jobId&&a.workerId===u.id)){ alert("既に応募済みです（二重応募防止）。"); return; }
+  const app={id:uid(),jobId,workerId:u.id,message:msg,status:"applied",negotiation:null,contract:{clientAgreed:false,workerAgreed:false,clientAgreedAt:null,workerAgreedAt:null},createdAt:nowIso()};
+  state.applications.push(app); const j=state.jobs.find(x=>x.id===jobId); if(j) notify(j.clientId,"application",`「${j.title}」に新しい応募がありました。`,jobId); save(); toast("応募しました"); go("myJobs");
+}
+function renderMyJobs(){
+  const u=currentUser(); const apps=state.applications.filter(a=>a.workerId===u.id);
+  $app.innerHTML=`<h2>仕事の管理</h2>`+(apps.length?apps.map(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); if(!j) return ""; return `<div class="card"><h3>${esc(j.title)}</h3><p class="muted">${esc(fmtDate(j.date))} ${esc(j.startTime)}〜${esc(j.endTime)} ・ ${yen(j.reward)} / ${esc(j.rewardType)}</p><p>状態：<b>${esc(appStatusLabel(a.status))}</b></p>
+  ${a.negotiation?`<div class="info"><b>日程・条件の提案</b><br>提案日：${esc(fmtDate(a.negotiation.date))} ${esc(a.negotiation.startTime)}〜${esc(a.negotiation.endTime)}<br>メモ：${esc(a.negotiation.note||"—")}<br>提案元：${a.negotiation.by==="client"?"依頼主":"作業者"}／状態：${esc(a.negotiation.status)}</div>
+  ${a.negotiation.status==="pending"&&a.negotiation.by==="client"?`<div class="grid2"><button class="btn" onclick="respondNegotiation('${a.id}','accept')">提案を承認</button><button class="btn danger" onclick="respondNegotiation('${a.id}','reject')">提案を拒否</button></div><label>再提案（任意）</label><input type="date" id="cp_date_${a.id}" value="${esc(a.negotiation.date)}"><div class="grid2"><input type="time" id="cp_start_${a.id}" value="${esc(a.negotiation.startTime)}"><input type="time" id="cp_end_${a.id}" value="${esc(a.negotiation.endTime)}"></div><textarea id="cp_note_${a.id}" placeholder="再提案のメモ"></textarea><p><button class="btn sub block" onclick="counterPropose('${a.id}')">再提案を送る</button></p>`:""} `:""}
+  ${a.status==="agreed"?`<button class="btn block" onclick="go('contract','${a.id}')">契約内容を確認する</button>`:""}
+  ${a.status==="contracted"?`<div class="info">契約確定済みです。決済はテストモードのため未実施です。</div><button class="btn sub block" onclick="go('contract','${a.id}')">契約内容を見る</button>`:""}
+  </div>`;}).join(""):'<div class="card">まだ応募した仕事はありません。<br><button class="btn" onclick="go(\'search\')">仕事を探す</button></div>')+footerHtml();
+}
+function respondNegotiation(appId,action){
+  const a=state.applications.find(x=>x.id===appId); if(!a||!a.negotiation) return; const j=state.jobs.find(x=>x.id===a.jobId);
+  if(action==="accept"){ a.negotiation.status="accepted"; a.status="agreed"; a.agreedTerms={date:a.negotiation.date,startTime:a.negotiation.startTime,endTime:a.negotiation.endTime,note:a.negotiation.note,agreedAt:nowIso()}; if(j) notify(j.clientId,"negotiation",`「${j.title}」の日程・条件提案が承認され、条件合意になりました。`,j.id); toast("提案を承認しました。条件合意です。"); }
+  else { a.negotiation.status="rejected"; a.status="applied"; if(j) notify(j.clientId,"negotiation",`「${j.title}」の日程・条件提案が拒否されました。`,j.id); toast("提案を拒否しました。"); }
+  save(); render();
+}
+function counterPropose(appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId);
+  a.negotiation={date:document.getElementById("cp_date_"+appId).value,startTime:document.getElementById("cp_start_"+appId).value,endTime:document.getElementById("cp_end_"+appId).value,note:document.getElementById("cp_note_"+appId).value.trim(),by:"worker",status:"pending",createdAt:nowIso()}; a.status="negotiating";
+  if(j) notify(j.clientId,"negotiation",`「${j.title}」に作業者から日程・条件の再提案がありました。`,j.id); save(); toast("再提案を送りました"); render();
+}
+
+/* ---------- Client ---------- */
+function renderClientHome(){
+  const u=currentUser(); const myJobs=state.jobs.filter(j=>j.clientId===u.id); const pub=myJobs.filter(j=>j.status==="published");
+  const apps=state.applications.filter(a=>myJobs.some(j=>j.id===a.jobId)); const pending=apps.filter(a=>a.status==="applied"||a.status==="negotiating");
+  $app.innerHTML=`<h2>依頼主ホーム</h2>${devNotice()}
+  <div class="kpi"><div><b>${pub.length}</b>掲載中</div><div><b>${apps.length}</b>応募者数</div><div><b>${apps.filter(a=>a.status==="contracted").length}</b>採用・契約確定</div></div>
+  <div class="card"><div class="listrow"><span>未対応の応募</span><b>${pending.length}件</b></div><div class="listrow"><span>支払い状況</span><span class="muted">事前決済は Phase 3（テストモード）</span></div><div class="listrow"><span>依頼主としての評価</span><span><span class="stars">${stars(u.rating)}</span> ${Number(u.rating||0).toFixed(1)}（${Number(u.reviewCount||0)}件）</span></div></div>
+  <p><button class="btn block" onclick="go('jobForm')">＋ 新しい案件を掲載する</button></p>
+  <h2>新着応募</h2>${pending.length?pending.slice(0,5).map(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); const w=state.users.find(x=>x.id===a.workerId); return `<div class="card"><b>${esc(w?w.nickname:"")}</b> さんが「${esc(j?j.title:"")}」に応募しました。<br><span class="muted">${esc(a.message||"")}</span><p><button class="btn small" onclick="go('applicants')">応募者を確認</button></p></div>`;}).join(""):'<div class="card">新着・未対応の応募はありません。</div>'}
+  <h2>案件ごとの募集状況</h2>${myJobs.length?myJobs.map(j=>`<div class="card"><h3>${esc(j.title)}</h3><p class="muted">状態：${esc(jobStatusLabel(j.status))} ・ 応募 ${state.applications.filter(a=>a.jobId===j.id).length}件 ・ ${esc(fmtDate(j.date))}</p></div>`).join(""):'<div class="card">案件はまだありません。</div>'}${footerHtml()}`;
+}
+function jobStatusLabel(s){ return {draft:"下書き",published:"公開中",paused:"募集停止中",closed:"募集終了"}[s]||s; }
+function renderClientJobs(){
+  const u=currentUser(); const myJobs=state.jobs.filter(j=>j.clientId===u.id);
+  $app.innerHTML=`<h2>案件管理</h2><p><button class="btn block" onclick="go('jobForm')">＋ 新規案件を作成</button></p>`+
+  (myJobs.length?myJobs.map(j=>`<div class="card"><span class="badge">${esc(catName(j.categoryId))}</span> <span class="badge gray">${esc(jobStatusLabel(j.status))}</span><h3>${esc(j.title)}</h3><div class="reward">${yen(j.reward)}<small> / ${esc(j.rewardType)}</small></div><p class="muted">${esc(fmtDate(j.date))} ${esc(j.startTime)}〜${esc(j.endTime)} ・ 応募 ${state.applications.filter(a=>a.jobId===j.id).length}件</p>
+  <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn sub small" onclick="go('jobDetail','${j.id}')">詳細</button><button class="btn sub small" onclick="go('jobForm','${j.id}')">編集</button>
+  ${j.status!=="published"?`<button class="btn small" onclick="setJobStatus('${j.id}','published')">公開 / 再開</button>`:`<button class="btn ghost small" onclick="setJobStatus('${j.id}','paused')">募集停止</button>`}
+  ${j.status!=="closed"?`<button class="btn ghost small" onclick="setJobStatus('${j.id}','closed')">募集終了</button>`:""}
+  <button class="btn danger small" onclick="deleteJob('${j.id}')">削除</button></div></div>`).join(""):'<div class="card">案件はまだありません。</div>')+footerHtml();
+}
+function setJobStatus(id,st){ const j=state.jobs.find(x=>x.id===id); if(!j) return; if(st==="published"&&!catEnabled(j.categoryId)){ alert("このカテゴリーは現在公開が無効化されています。管理者が有効化するまで公開できません。"); return; } j.status=st; save(); toast("状態を変更しました"); render(); }
+function deleteJob(id){ if(!confirm("この案件を削除しますか？応募データも表示されなくなります。")) return; state.jobs=state.jobs.filter(j=>j.id!==id); save(); toast("削除しました"); render(); }
+function renderJobForm(editId){
+  const u=currentUser(); const j=editId?state.jobs.find(x=>x.id===editId):null;
+  const v=(k,d)=> j?esc(j[k]):d;
+  $app.innerHTML=`<h2>${j?"案件を編集":"案件登録"}</h2><div class="card">
+  <label>案件タイトル</label><input type="text" id="jf_title" value="${v('title','')}">
+  <label>カテゴリー</label><select id="jf_cat">${state.categories.map(c=>`<option value="${c.id}" ${j&&j.categoryId===c.id?"selected":""} ${!c.enabled?"disabled":""}>${esc(c.name)}${c.enabled?"":"（現在公開無効）"}</option>`).join("")}</select>
+  <p class="tiny">建設・土木関係は法務確認が終わるまで公開無効です。管理者が設定で有効化した場合のみ選択・公開できます。</p>
+  <label>業務内容</label><textarea id="jf_desc">${v('description','')}</textarea>
+  <div class="grid2"><div><label>勤務場所</label><input type="text" id="jf_place" value="${v('workPlace','')}"></div><div><label>集合場所</label><input type="text" id="jf_meet" value="${v('meetingPlace','現地集合')}"></div></div>
+  <div class="grid2"><div><label>作業日</label><input type="date" id="jf_date" value="${v('date',futureDate(3))}"></div><div><label>応募締切</label><input type="date" id="jf_deadline" value="${v('deadline',futureDate(2))}"></div></div>
+  <div class="grid2"><div><label>開始時間</label><input type="time" id="jf_start" value="${v('startTime','09:00')}"></div><div><label>終了時間</label><input type="time" id="jf_end" value="${v('endTime','17:00')}"></div></div>
+  <div class="grid2"><div><label>休憩（分）</label><input type="number" id="jf_break" value="${j?Number(j.breakMinutes):60}"></div><div><label>募集人数</label><input type="number" id="jf_cap" value="${j?Number(j.capacity):1}" min="1"></div></div>
+  <div class="grid2"><div><label>報酬金額（円）</label><input type="number" id="jf_reward" value="${j?Number(j.reward):10000}" min="0" oninput="updateFeePreview()"></div><div><label>報酬形式</label><select id="jf_rtype">${["日給","時給","案件単価"].map(t=>`<option ${j&&j.rewardType===t?"selected":""}>${t}</option>`).join("")}</select></div></div>
+  <div id="feePreview" class="info"></div>
+  <label>消費税の扱い</label><select id="jf_tax">${["税込","税別"].map(t=>`<option ${j&&j.tax===t?"selected":""}>${t}</option>`).join("")}</select>
+  <div class="grid2"><div><label>必要資格</label><input type="text" id="jf_qual" value="${v('qualification','特になし')}"></div><div><label>経験条件</label><input type="text" id="jf_exp" value="${v('experience','未経験歓迎')}"></div></div>
+  <div class="grid2"><div><label>必要な服装</label><input type="text" id="jf_cloth" value="${v('clothing','動きやすい服装')}"></div><div><label>必要な道具</label><input type="text" id="jf_tools" value="${v('tools','不要（現場で貸与）')}"></div></div>
+  <label class="check"><input type="checkbox" id="jf_vehicle" ${j&&j.vehicleRequired?"checked":""}> 車両が必要</label>
+  <label class="check"><input type="checkbox" id="jf_beginner" ${!j||j.beginnerOk?"checked":""}> 未経験歓迎</label>
+  <label class="check"><input type="checkbox" id="jf_single" ${!j||j.isSingle?"checked":""}> 単発案件（チェックを外すと継続案件）</label>
+  <div class="grid2"><div><label>交通費</label><input type="text" id="jf_transport" value="${v('transportFee','実費支給（上限あり）')}"></div><div><label>駐車場</label><input type="text" id="jf_parking" value="${v('parking','近隣コインパーキングあり')}"></div></div>
+  <label>注意事項</label><textarea id="jf_notes">${v('notes','')}</textarea>
+  <label>キャンセル条件</label><textarea id="jf_cancel">${v('cancelPolicy','')}</textarea>
+  <div class="grid2"><button class="btn sub block" onclick="saveJob('${j?j.id:''}','draft')">下書き保存</button><button class="btn block" onclick="saveJob('${j?j.id:''}','published')">公開する</button></div>
+  </div>${footerHtml()}`;
+  updateFeePreview();
+}
+function updateFeePreview(){ const el=document.getElementById("feePreview"); const inp=document.getElementById("jf_reward"); if(!el||!inp) return; const r=Number(inp.value||0); el.innerHTML=`報酬 <b>${yen(r)}</b> ＋ サービス手数料 <b>${yen(feeOf(r))}</b>（${Math.round(state.settings.feeRate*100)}%）＝ 依頼主の支払合計 <b>${yen(clientTotal(r))}</b><br>作業者の受取予定報酬：<b>${yen(workerReceive(r))}</b>`; }
+function saveJob(editId,statusWanted){
+  const u=currentUser(); const cat=document.getElementById("jf_cat").value;
+  if(statusWanted==="published"&&!catEnabled(cat)){ alert("選択したカテゴリーは現在公開が無効化されています。下書きとして保存してください。"); statusWanted="draft"; }
+  const data={title:document.getElementById("jf_title").value.trim(),categoryId:cat,description:document.getElementById("jf_desc").value.trim(),workPlace:document.getElementById("jf_place").value.trim(),meetingPlace:document.getElementById("jf_meet").value.trim(),date:document.getElementById("jf_date").value,deadline:document.getElementById("jf_deadline").value,startTime:document.getElementById("jf_start").value,endTime:document.getElementById("jf_end").value,breakMinutes:Number(document.getElementById("jf_break").value||0),capacity:Math.max(1,Number(document.getElementById("jf_cap").value||1)),reward:Math.max(0,Number(document.getElementById("jf_reward").value||0)),rewardType:document.getElementById("jf_rtype").value,tax:document.getElementById("jf_tax").value,qualification:document.getElementById("jf_qual").value.trim(),experience:document.getElementById("jf_exp").value.trim(),clothing:document.getElementById("jf_cloth").value.trim(),tools:document.getElementById("jf_tools").value.trim(),vehicleRequired:document.getElementById("jf_vehicle").checked,beginnerOk:document.getElementById("jf_beginner").checked,isSingle:document.getElementById("jf_single").checked,transportFee:document.getElementById("jf_transport").value.trim(),parking:document.getElementById("jf_parking").value.trim(),notes:document.getElementById("jf_notes").value.trim(),cancelPolicy:document.getElementById("jf_cancel").value.trim(),status:statusWanted};
+  if(!data.title||!data.workPlace||!data.date) return alert("タイトル・勤務場所・作業日は必須です。");
+  if(editId){ const j=state.jobs.find(x=>x.id===editId); const wasPublished=j.status==="published"; Object.assign(j,data); if(wasPublished&&statusWanted==="published"){ state.applications.filter(a=>a.jobId===j.id).forEach(a=>notify(a.workerId,"job_update",`応募中の案件「${j.title}」の重要条件が変更されました。詳細をご確認ください。`,j.id)); } toast("案件を更新しました"); }
+  else { const j=Object.assign({id:uid(),clientId:u.id,clientName:(u.clientProfile&&u.clientProfile.company)||u.nickname,createdAt:nowIso()},data); state.jobs.unshift(j); toast(statusWanted==="published"?"案件を公開しました":"下書きを保存しました"); }
+  save(); go("clientJobs");
+}
+function renderApplicants(){
+  const u=currentUser(); const myJobs=state.jobs.filter(j=>j.clientId===u.id); const apps=state.applications.filter(a=>myJobs.some(j=>j.id===a.jobId));
+  $app.innerHTML=`<h2>応募者管理</h2>`+(apps.length?apps.map(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); const w=state.users.find(x=>x.id===a.workerId); if(!j||!w) return ""; return `<div class="card"><h3>${esc(j.title)}</h3>
+  <p><b>${esc(w.nickname)}</b> <span class="stars">${stars(w.rating)}</span> ${Number(w.rating||0).toFixed(1)}（${Number(w.reviewCount||0)}件）／完了 ${Number(w.completedCount||0)}件<br><span class="muted">応募メッセージ：${esc(a.message||"—")}</span><br>状態：<b>${esc(appStatusLabel(a.status))}</b></p>
+  ${a.negotiation?`<div class="info"><b>日程・条件の提案</b>：${esc(fmtDate(a.negotiation.date))} ${esc(a.negotiation.startTime)}〜${esc(a.negotiation.endTime)} ／ ${esc(a.negotiation.note||"")}（提案元：${a.negotiation.by==="client"?"依頼主":"作業者"}・${esc(a.negotiation.status)}）</div>
+  ${a.negotiation.status==="pending"&&a.negotiation.by==="worker"?`<div class="grid2"><button class="btn" onclick="clientRespondNegotiation('${a.id}','accept')">作業者の提案を承認</button><button class="btn danger" onclick="clientRespondNegotiation('${a.id}','reject')">拒否</button></div>`:""} `:""}
+  ${["applied","negotiating"].includes(a.status)?`<div class="grid2"><button class="btn" onclick="setApplication('${a.id}','agreed_direct')">採用（条件合意へ）</button><button class="btn danger" onclick="setApplication('${a.id}','rejected')">不採用</button></div>
+  <h3>日程変更・条件変更の提案</h3><input type="date" id="ng_date_${a.id}" value="${esc(j.date)}"><div class="grid2"><input type="time" id="ng_start_${a.id}" value="${esc(j.startTime)}"><input type="time" id="ng_end_${a.id}" value="${esc(j.endTime)}"></div><textarea id="ng_note_${a.id}" placeholder="変更理由・条件メモ"></textarea><p><button class="btn sub block" onclick="proposeNegotiation('${a.id}')">日程・条件変更を提案する</button></p>`:""}
+  ${a.status==="agreed"?`<button class="btn block" onclick="go('contract','${a.id}')">契約内容を確認する</button>`:""}
+  ${a.status==="contracted"?`<div class="info">契約確定済み（決済はテストモードのため未実施）。</div><button class="btn sub block" onclick="go('contract','${a.id}')">契約内容を見る</button>`:""}
+  </div>`;}).join(""):'<div class="card">応募はまだありません。</div>')+footerHtml();
+}
+function setApplication(appId,action){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId);
+  if(action==="rejected"){ a.status="rejected"; if(j) notify(a.workerId,"result",`「${j.title}」は今回は不採用となりました。`,j.id); toast("不採用にしました"); }
+  else { a.status="agreed"; a.agreedTerms={date:j?j.date:"",startTime:j?j.startTime:"",endTime:j?j.endTime:"",note:"案件掲載条件のまま合意",agreedAt:nowIso()}; if(j) notify(a.workerId,"result",`「${j.title}」で採用となり、条件合意になりました。契約内容をご確認ください。`,j.id); toast("採用し、条件合意になりました"); }
+  save(); render();
+}
+function proposeNegotiation(appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId);
+  a.negotiation={date:document.getElementById("ng_date_"+appId).value,startTime:document.getElementById("ng_start_"+appId).value,endTime:document.getElementById("ng_end_"+appId).value,note:document.getElementById("ng_note_"+appId).value.trim(),by:"client",status:"pending",createdAt:nowIso()}; a.status="negotiating";
+  if(j) notify(a.workerId,"negotiation",`「${j.title}」について日程・条件変更の提案がありました。`,j.id); save(); toast("提案を送りました"); render();
+}
+function clientRespondNegotiation(appId,action){
+  const a=state.applications.find(x=>x.id===appId); if(!a||!a.negotiation) return; const j=state.jobs.find(x=>x.id===a.jobId);
+  if(action==="accept"){ a.negotiation.status="accepted"; a.status="agreed"; a.agreedTerms={date:a.negotiation.date,startTime:a.negotiation.startTime,endTime:a.negotiation.endTime,note:a.negotiation.note,agreedAt:nowIso()}; if(j) notify(a.workerId,"negotiation",`「${j.title}」の再提案が承認され、条件合意になりました。`,j.id); }
+  else { a.negotiation.status="rejected"; a.status="applied"; if(j) notify(a.workerId,"negotiation",`「${j.title}」の再提案は承認されませんでした。`,j.id); }
+  save(); toast("回答しました"); render();
+}
+
+/* ---------- Contract ---------- */
+function renderContract(appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a){ $app.innerHTML=`<div class="card">契約が見つかりません。</div>`; return; }
+  const u=currentUser(); const j=state.jobs.find(x=>x.id===a.jobId); const w=state.users.find(x=>x.id===a.workerId); const c=clientOf(j);
+  const t=a.agreedTerms||{date:j.date,startTime:j.startTime,endTime:j.endTime};
+  const mine = u.id===a.workerId ? "worker" : (c&&u.id===c.id ? "client" : null);
+  $app.innerHTML=`<h2>契約内容の確認</h2><div class="card">
+  <div class="listrow"><span>依頼主</span><b>${esc(c?((c.clientProfile&&c.clientProfile.company)||c.nickname):"")}</b></div>
+  <div class="listrow"><span>作業者</span><b>${esc(w?w.nickname:"")}</b></div>
+  <div class="listrow"><span>業務内容</span><span>${esc(j.title)}<br><span class="muted">${esc(j.description)}</span></span></div>
+  <div class="listrow"><span>作業日時</span><b>${esc(fmtDate(t.date))} ${esc(t.startTime)}〜${esc(t.endTime)}</b></div>
+  <div class="listrow"><span>作業場所</span><span>${esc(j.workPlace)}（集合：${esc(j.meetingPlace)}）</span></div>
+  <div class="listrow"><span>報酬</span><b>${yen(j.reward)} / ${esc(j.rewardType)}（${esc(j.tax)}）</b></div>
+  <div class="listrow"><span>支払条件</span><span>本番では採用・契約確定時に依頼主が事前決済し、作業完了・報酬確定後に週払い（金曜）で支払います。<b>Phase 1では決済はテストモードのため未実施です。</b></span></div>
+  <div class="listrow"><span>キャンセル条件</span><span>${esc(j.cancelPolicy)}</span></div>
+  <div class="listrow"><span>業務範囲・責任範囲</span><span>案件詳細に記載の業務範囲内とし、範囲外の作業は双方の再合意が必要です。</span></div>
+  <div class="listrow"><span>合意日時</span><span>${a.agreedTerms&&a.agreedTerms.agreedAt?esc(new Date(a.agreedTerms.agreedAt).toLocaleString("ja-JP")):"—"}</span></div>
+  <hr class="sep"><h3>双方の確認・同意履歴</h3>
+  <p>依頼主：${a.contract.clientAgreed?`確認・同意済み（${esc(new Date(a.contract.clientAgreedAt).toLocaleString("ja-JP"))}）`:"未確認"}<br>作業者：${a.contract.workerAgreed?`確認・同意済み（${esc(new Date(a.contract.workerAgreedAt).toLocaleString("ja-JP"))}）`:"未確認"}</p>
+  <p class="tiny">※ この確認操作は契約内容を確認・同意した履歴を保存するものであり、法的に有効な電子署名と断定するものではありません。電子契約サービス連携は Phase 3 です。</p>
+  ${a.status==="contracted"?`<div class="info"><b>契約確定（決済はテストモードのため未実施）</b><br>事前決済は Phase 3 で決済事業者の承認後に有効化します。</div>`
+  : mine?`<button class="btn block" onclick="agreeContract('${a.id}','${mine}')" ${ (mine==="client"&&a.contract.clientAgreed)||(mine==="worker"&&a.contract.workerAgreed)?"disabled":""}>契約内容を確認・同意する</button>`:`<div class="info">当事者のみが同意操作できます。</div>`}
+  </div>${footerHtml()}`;
+}
+function agreeContract(appId,side){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId);
+  if(side==="client"){ a.contract.clientAgreed=true; a.contract.clientAgreedAt=nowIso(); } else { a.contract.workerAgreed=true; a.contract.workerAgreedAt=nowIso(); }
+  if(a.contract.clientAgreed&&a.contract.workerAgreed){ a.status="contracted"; if(j){ notify(a.workerId,"contract",`「${j.title}」の契約が確定しました（決済はテストモードのため未実施）。`,j.id); notify(j.clientId,"contract",`「${j.title}」の契約が確定しました（決済はテストモードのため未実施）。`,j.id); } toast("双方が同意し、契約が確定しました"); }
+  else toast("確認・同意を保存しました。相手の同意待ちです。");
+  save(); render();
+}
+
+/* ---------- Notifications / Mypage / Profile ---------- */
+function renderNotifications(){
+  const u=currentUser(); if(!u){ go("login"); return; }
+  const list=state.notifications.filter(n=>n.userId===u.id);
+  $app.innerHTML=`<h2>通知</h2>`+(list.length?list.map(n=>`<div class="card ${n.read?'flat':''}"><p>${esc(n.message)}</p><p class="tiny">${esc(new Date(n.createdAt).toLocaleString("ja-JP"))} ${n.read?"・既読":"・未読"}</p></div>`).join(""):'<div class="card">通知はありません。</div>')+footerHtml();
+  list.forEach(n=>n.read=true); save(); renderHeader();
+}
+function renderMypage(){
+  const u=currentUser();
+  $app.innerHTML=`<h2>マイページ</h2><div class="card"><h3>${esc(u.nickname)}</h3><p class="muted">${esc(u.email)}<br>区分：${u.role==="worker"?"作業者":u.role==="client"?"依頼主":"管理者"}<br>本人確認ステータス：${esc(u.identityStatus)}（本番の本人確認サービスは Phase 3）<br>評価：<span class="stars">${stars(u.rating)}</span> ${Number(u.rating||0).toFixed(1)}（${Number(u.reviewCount||0)}件）／仕事完了 ${Number(u.completedCount||0)}件</p>
+  <p><button class="btn block" onclick="go('profileEdit')">プロフィールを編集</button></p>
+  <p><button class="btn sub block" onclick="go('notifications')">通知を見る${unreadCount(u.id)?`（未読 ${unreadCount(u.id)}）`:""}</button></p>
+  ${u.role==="admin"?`<p><button class="btn gold block" onclick="go('admin')">管理者画面を開く</button></p>`:""}
+  <p><button class="btn ghost block" onclick="doLogout()">ログアウト</button></p></div>
+  <div class="card"><h3>報酬・支払い（Phase 2以降）</h3><p class="muted">確定報酬・振込予定・早期払いデモは Phase 2 で実装します。通常払いは毎週金曜日、早期払いは有料オプションとして設計しています。</p></div>
+  ${footerHtml()}`;
+}
+function renderProfileEdit(){
+  const u=currentUser();
+  if(u.role==="client"){
+    const p=u.clientProfile||{};
+    $app.innerHTML=`<h2>依頼主プロフィール</h2><div class="card">
+    <label>会社名または屋号</label><input type="text" id="pf_company" value="${esc(p.company||'')}">
+    <label>事業者区分</label><select id="pf_btype">${["法人","個人事業主","個人"].map(t=>`<option ${p.businessType===t?"selected":""}>${t}</option>`).join("")}</select>
+    <label>担当者名</label><input type="text" id="pf_contact" value="${esc(p.contactName||'')}">
+    <label>所在地</label><input type="text" id="pf_address" value="${esc(p.address||'')}">
+    <label>電話番号</label><input type="tel" id="pf_phone" value="${esc(p.phone||u.phone||'')}">
+    <label>事業内容</label><textarea id="pf_desc">${esc(p.description||'')}</textarea>
+    <label>ニックネーム（表示名）</label><input type="text" id="pf_nick" value="${esc(u.nickname)}">
+    <p><button class="btn block" onclick="saveClientProfile()">保存する</button></p></div>${footerHtml()}`; return;
+  }
+  if(u.role==="admin"){ $app.innerHTML=`<h2>管理者プロフィール</h2><div class="card"><label>ニックネーム</label><input type="text" id="pf_nick" value="${esc(u.nickname)}"><p><button class="btn block" onclick="saveAdminProfile()">保存する</button></p></div>${footerHtml()}`; return; }
+  const p=u.workerProfile||{};
+  $app.innerHTML=`<h2>作業者プロフィール</h2><div class="card">
+  <label>ニックネーム</label><input type="text" id="pf_nick" value="${esc(u.nickname)}">
+  <label>自己紹介</label><textarea id="pf_bio">${esc(p.bio||'')}</textarea>
+  <label>活動エリア</label><input type="text" id="pf_area" value="${esc(p.area||'')}" placeholder="例：大阪府堺市・大阪市">
+  <label>対応可能な仕事カテゴリー</label>${state.categories.map(c=>`<label class="check"><input type="checkbox" class="pf_cat" value="${c.id}" ${(p.categories||[]).includes(c.id)?"checked":""}> ${esc(c.name)}</label>`).join("")}
+  <label>保有資格</label><input type="text" id="pf_qual" value="${esc(p.qualifications||'')}">
+  <label>経験年数</label><input type="number" id="pf_exp" value="${Number(p.experienceYears||0)}" min="0">
+  <label>対応可能な曜日・時間</label><input type="text" id="pf_avail" value="${esc(p.availability||'')}" placeholder="例：平日 9:00-18:00">
+  <label class="check"><input type="checkbox" id="pf_vehicle" ${p.hasVehicle?"checked":""}> 車両あり</label>
+  <label class="check"><input type="checkbox" id="pf_tools" ${p.hasTools?"checked":""}> 必要な道具あり</label>
+  <p><button class="btn block" onclick="saveWorkerProfile()">保存する</button></p></div>${footerHtml()}`;
+}
+function saveWorkerProfile(){ const u=currentUser(); u.nickname=document.getElementById("pf_nick").value.trim()||u.nickname; u.workerProfile={bio:document.getElementById("pf_bio").value.trim(),area:document.getElementById("pf_area").value.trim(),categories:Array.from(document.querySelectorAll(".pf_cat:checked")).map(x=>x.value),qualifications:document.getElementById("pf_qual").value.trim(),experienceYears:Number(document.getElementById("pf_exp").value||0),availability:document.getElementById("pf_avail").value.trim(),hasVehicle:document.getElementById("pf_vehicle").checked,hasTools:document.getElementById("pf_tools").checked}; save(); toast("プロフィールを保存しました"); go("mypage"); }
+function saveClientProfile(){ const u=currentUser(); u.nickname=document.getElementById("pf_nick").value.trim()||u.nickname; u.clientProfile={company:document.getElementById("pf_company").value.trim(),businessType:document.getElementById("pf_btype").value,contactName:document.getElementById("pf_contact").value.trim(),address:document.getElementById("pf_address").value.trim(),phone:document.getElementById("pf_phone").value.trim(),description:document.getElementById("pf_desc").value.trim()}; u.phone=u.clientProfile.phone; state.jobs.filter(j=>j.clientId===u.id).forEach(j=>{ if(u.clientProfile.company) j.clientName=u.clientProfile.company; }); save(); toast("プロフィールを保存しました"); go("mypage"); }
+function saveAdminProfile(){ const u=currentUser(); u.nickname=document.getElementById("pf_nick").value.trim()||u.nickname; save(); toast("保存しました"); go("mypage"); }
+
+/* ---------- Admin ---------- */
+function renderAdmin(){
+  const u=currentUser();
+  const totalReward=state.jobs.reduce((s,j)=>s+Number(j.reward||0),0);
+  $app.innerHTML=`<h2>管理者画面</h2>${devNotice()}
+  <div class="kpi"><div><b>${state.users.length}</b>ユーザー</div><div><b>${state.jobs.length}</b>案件</div><div><b>${state.applications.length}</b>応募</div></div>
+  <h2>プラットフォーム設定</h2><div class="card">
+  <label>サービス手数料率（%）</label><input type="number" id="ad_fee" value="${Math.round(state.settings.feeRate*100)}" min="0" max="50">
+  <label>有料指名料（円）※ Phase 2 デモ設定</label><input type="number" id="ad_nom" value="${Number(state.settings.nominationFee)}" min="0">
+  <label>指名料の作業者配分（%）</label><input type="number" id="ad_nomshare" value="${Math.round(state.settings.nominationWorkerShare*100)}" min="0" max="100">
+  <label>早期払い手数料率（%）※ Phase 2 デモ設定</label><input type="number" id="ad_early" value="${Math.round(state.settings.earlyPayFeeRate*100)}" min="0" max="50">
+  <label>ランキング参加に必要な最低評価件数</label><input type="number" id="ad_rank" value="${Number(state.settings.rankingMinReviews)}" min="0">
+  <label>完了報告後の自動確認時間（時間）</label><input type="number" id="ad_auto" value="${Number(state.settings.autoConfirmHours)}" min="1">
+  <p><button class="btn block" onclick="saveSettings()">設定を保存</button></p></div>
+  <h2>カテゴリー管理</h2><div class="card">${state.categories.map(c=>`<div class="listrow"><span>${esc(c.name)}<br><span class="tiny">${c.id==="construction"?"建設・土木は法務確認まで公開無効が初期値です":""}</span></span><span><span class="badge ${c.enabled?'':'red'}">${c.enabled?"公開有効":"公開無効"}</span> <button class="btn small ${c.enabled?'danger':' '}" onclick="toggleCategory('${c.id}')">${c.enabled?"無効にする":"有効にする"}</button></span></div>`).join("")}</div>
+  <h2>ユーザー一覧</h2><div class="card">${state.users.map(x=>`<div class="listrow"><span><b>${esc(x.nickname)}</b><br><span class="tiny">${esc(x.email)} ・ ${esc(x.role)} ・ 本人確認：${esc(x.identityStatus)} ・ 状態：${esc(x.status)}</span></span>${x.id!==u.id?`<button class="btn small ${x.status==='suspended'?'':'danger'}" onclick="toggleUserStatus('${x.id}')">${x.status==='suspended'?"復旧":"停止"}</button>`:""}</div>`).join("")}</div>
+  <h2>案件一覧（公開停止操作）</h2><div class="card">${state.jobs.map(j=>`<div class="listrow"><span><b>${esc(j.title)}</b><br><span class="tiny">${esc(catName(j.categoryId))} ・ ${esc(jobStatusLabel(j.status))} ・ 応募 ${state.applications.filter(a=>a.jobId===j.id).length}件</span></span>${j.status==="published"?`<button class="btn small danger" onclick="adminStopJob('${j.id}')">公開停止</button>`:""}</div>`).join("")||"案件なし"}</div>
+  <h2>応募状況</h2><div class="card">${state.applications.length?state.applications.map(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); const w=state.users.find(x=>x.id===a.workerId); return `<div class="listrow"><span>${esc(j?j.title:"")} ／ ${esc(w?w.nickname:"")}</span><b>${esc(appStatusLabel(a.status))}</b></div>`;}).join(""):"応募はまだありません。"}</div>
+  <h2>売上集計</h2><div class="card"><p class="muted">Phase 2以降で実装します（月間案件数・成約数・取引総額とサービス手数料売上は分けて表示します）。参考：現在の案件報酬合計 ${yen(totalReward)}（これは取引総額の目安であり、売上ではありません）。</p></div>
+  <h2>通報・お問い合わせ管理</h2><div class="card"><p class="muted">Phase 2以降で実装します。</p></div>
+  ${footerHtml()}`;
+}
+function saveSettings(){ state.settings.feeRate=Math.min(50,Math.max(0,Number(document.getElementById("ad_fee").value||10)))/100; state.settings.nominationFee=Math.max(0,Number(document.getElementById("ad_nom").value||1000)); state.settings.nominationWorkerShare=Math.min(100,Math.max(0,Number(document.getElementById("ad_nomshare").value||80)))/100; state.settings.earlyPayFeeRate=Math.min(50,Math.max(0,Number(document.getElementById("ad_early").value||3)))/100; state.settings.rankingMinReviews=Math.max(0,Number(document.getElementById("ad_rank").value||10)); state.settings.autoConfirmHours=Math.max(1,Number(document.getElementById("ad_auto").value||48)); save(); toast("設定を保存しました"); render(); }
+function toggleCategory(id){ const c=state.categories.find(x=>x.id===id); if(!c) return; c.enabled=!c.enabled; save(); toast(`カテゴリー「${c.name}」を${c.enabled?"有効":"無効"}にしました`); render(); }
+function toggleUserStatus(id){ const x=state.users.find(u=>u.id===id); if(!x) return; x.status=x.status==="suspended"?"active":"suspended"; save(); toast("ユーザー状態を変更しました"); render(); }
+function adminStopJob(id){ const j=state.jobs.find(x=>x.id===id); if(!j) return; j.status="paused"; save(); toast("案件を公開停止にしました"); render(); }
+
+render();
+</script>
+</body>
+</html>
