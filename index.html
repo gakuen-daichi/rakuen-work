@@ -76,6 +76,9 @@ hr.sep{border:0;border-top:1px solid var(--border);margin:16px 0}
 details{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:8px 0}
 summary{font-weight:700;cursor:pointer}
 .taglist{display:flex;flex-wrap:wrap;gap:6px}
+.chatmsg{max-width:78%;border-radius:14px;padding:10px 12px;font-size:14px;box-shadow:var(--shadow)}
+.chatmsg.me{background:var(--mint)}
+.chatmsg.other{background:#fff;border:1px solid var(--border)}
 .hidden{display:none!important}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -91,7 +94,7 @@ summary{font-weight:700;cursor:pointer}
 <script>
 "use strict";
 /* ============================================================
-   楽縁WORK Phase 1 (Supabase 接続版)
+   楽縁WORK Phase 2 (Supabase 接続版)
    - 認証: Supabase Auth (signUp / signInWithPassword / signOut)
    - データ: Supabase (PostgreSQL + RLS) を正とする。全端末で共有。
    - スキーマ: supabase/migrations/001_init.sql (+ 002_app_integration.sql)
@@ -139,6 +142,9 @@ let state = {
   jobs:[], applications:[],
   categories:[], settings:Object.assign({}, DEFAULT_SETTINGS),
   notifications:[], adminUsers:[],
+  workReports:{}, reviews:[], conversations:[], messagesByConv:{},
+  favorites:[], nominations:[], payoutRequests:[], payoutRecords:[], payments:[],
+  disputes:[], reviewReports:[], userReports:[], rankingProfiles:[], workerProfilesById:{},
   connError:"", loading:true
 };
 function setConnError(e){
@@ -220,7 +226,8 @@ function uiApplication(r, negRow, contractRow){
     contract: contractRow ? {
       id:contractRow.id, status:contractRow.status,
       clientAgreed:!!contractRow.client_agreed_at, workerAgreed:!!contractRow.worker_agreed_at,
-      clientAgreedAt:contractRow.client_agreed_at, workerAgreedAt:contractRow.worker_agreed_at
+      clientAgreedAt:contractRow.client_agreed_at, workerAgreedAt:contractRow.worker_agreed_at,
+      termsSnapshot:contractRow.terms_snapshot||null
     } : null
   };
 }
@@ -334,6 +341,7 @@ async function refreshAll(){
   if(state.user){
     try{ await loadApplications(); }catch(e){ setConnError(e); }
     try{ await loadNotifications(); }catch(e){ /* 通知は補助機能として継続 */ }
+    try{ await loadPhase2(); }catch(e){ console.warn("phase2 load failed", e); }
     if(state.user.role==="admin"){
       try{
         const { data, error } = await sb.from("profiles").select("*").order("created_at");
@@ -393,6 +401,12 @@ function render(){
   if(view==="notifications") return renderNotifications();
   if(view==="admin") { if(!u||u.role!=="admin") return renderLanding(); return renderAdmin(); }
   if(!u) return renderLanding();
+  if(view==="messages") return renderMessages();
+  if(view==="chat") return renderChat(viewParam);
+  if(view==="workerPay") return renderWorkerPay();
+  if(view==="clientPay") return renderClientPay();
+  if(view==="ranking") return renderRanking();
+  if(view==="profileView") return renderProfileView(viewParam);
   if(view==="search") return renderSearch();
   if(view==="myJobs") return renderMyJobs();
   if(view==="mypage") return renderMypage();
@@ -420,7 +434,7 @@ function renderLanding(){
   <h2>仕事カテゴリー</h2><div class="cat-grid">${state.categories.map(c=>`<div class="cat ${c.enabled?'':'disabled'}">${esc(c.name)}${c.enabled?'':'<div class="tiny">現在、公開を停止しています</div>'}</div>`).join("")}</div>
   <p class="tiny">※ 建設・土木関係は、職業安定法・労働者派遣法・建設業法などの適用関係を専門家が確認するまで募集公開を無効にしています。</p>
   <h2>新着案件</h2>${jobs.length?jobs.map(jobCard).join(""):'<div class="card">新着案件はまだありません。サンプル案件の投入方法は README（supabase/seed.sql）をご確認ください。</div>'}
-  <h2>利用方法</h2><div class="card"><ol><li>無料登録し、作業者または依頼主プロフィールを作る</li><li>依頼主が案件を掲載／作業者が案件を検索して応募</li><li>日程・条件を調整し、双方が契約内容を確認・同意</li><li>作業実施・完了報告・相互評価（Phase 2以降で順次実装）</li></ol></div>
+  <h2>利用方法</h2><div class="card"><ol><li>無料登録し、作業者または依頼主プロフィールを作る</li><li>依頼主が案件を掲載／作業者が案件を検索して応募</li><li>日程・条件を調整し、双方が契約内容を確認・同意</li><li>作業実施・完了報告・相互評価・報酬確認</li></ol></div>
   <h2>安心・安全への取り組み</h2><div class="card"><ul><li>応募しただけでは契約・決済は発生しません</li><li>契約内容を双方が確認した履歴を保存します</li><li>本人確認書類は一般公開しません（非公開ストレージで管理）</li><li>カード・銀行口座情報は自社DBに保存せず、決済事業者の仕組みを使います（Phase 3）</li></ul></div>
   <h2>よくある質問</h2>
   <details><summary>利用は無料ですか？</summary><p>基本機能は無料です。一部機能を有料化できる構造にしています。有料指名などは金額を事前に表示します。</p></details>
@@ -523,7 +537,8 @@ function renderWorkerHome(){
   const confirmedReward=contracted.reduce((s,a)=>{ const j=state.jobs.find(x=>x.id===a.jobId); return s+(j?Number(j.reward):0); },0);
   $app.innerHTML=`<h2>こんにちは、${esc(u.nickname)}さん</h2>${connErrorHtml()}${devNotice()}
   <div class="kpi"><div><b>${myApps.filter(a=>["applied","negotiating","agreed"].includes(a.status)).length}</b>応募中</div><div><b>${contracted.length}</b>契約確定済み</div><div><b>${unreadCount()}</b>未確認の通知</div></div>
-  <div class="card"><div class="listrow"><span>確定報酬（契約確定分）</span><b>${yen(confirmedReward)}</b></div><div class="listrow"><span>次回振込予定日</span><span class="muted">週払い（金曜）・Phase 2で表示</span></div><div class="listrow"><span>自分の口コミ評価</span><span><span class="stars">${stars(u.rating)}</span> ${Number(u.rating||0).toFixed(1)}（${Number(u.reviewCount||0)}件）／完了 ${Number(u.completedCount||0)}件</span></div></div>
+  <div class="card"><div class="listrow"><span>確定報酬（契約確定分）</span><b>${yen(confirmedReward)}</b></div><div class="listrow"><span>次回振込予定</span><span>${nextPayoutText()}</span></div><div class="listrow"><span>自分の口コミ評価</span><span><span class="stars">${stars(u.rating)}</span> ${Number(u.rating||0).toFixed(1)}（${Number(u.reviewCount||0)}件）／完了 ${Number(u.completedCount||0)}件</span></div></div>
+  <p><button class="btn sub block" onclick="go('workerPay')">報酬管理を見る</button></p><p><button class="btn ghost block" onclick="go('ranking')">口コミランキングを見る</button></p>
   <h2>おすすめ・新着案件</h2>${published.length?published.slice(0,5).map(jobCard).join(""):'<div class="card">案件はまだありません。</div>'}
   <p><button class="btn block" onclick="go('search')">仕事を探す</button></p>${footerHtml()}`;
 }
@@ -642,7 +657,7 @@ function renderClientHome(){
   const apps=state.applications.filter(a=>myJobs.some(j=>j.id===a.jobId)); const pending=apps.filter(a=>a.status==="applied"||a.status==="negotiating");
   $app.innerHTML=`<h2>依頼主ホーム</h2>${connErrorHtml()}${devNotice()}
   <div class="kpi"><div><b>${pub.length}</b>掲載中</div><div><b>${apps.length}</b>応募者数</div><div><b>${apps.filter(a=>a.status==="contracted").length}</b>採用・契約確定</div></div>
-  <div class="card"><div class="listrow"><span>未対応の応募</span><b>${pending.length}件</b></div><div class="listrow"><span>支払い状況</span><span class="muted">事前決済は Phase 3（テストモード）</span></div><div class="listrow"><span>依頼主としての評価</span><span><span class="stars">${stars(u.rating)}</span> ${Number(u.rating||0).toFixed(1)}（${Number(u.reviewCount||0)}件）</span></div></div>
+  <div class="card"><div class="listrow"><span>未対応の応募</span><b>${pending.length}件</b></div><div class="listrow"><span>支払い状況</span><span class="muted">事前決済は Phase 3（テストモード）</span></div></div><p><button class="btn sub block" onclick="go('clientPay')">支払い管理を見る</button></p><div class="card"><div class="listrow"><span>依頼主としての評価</span><span><span class="stars">${stars(u.rating)}</span> ${Number(u.rating||0).toFixed(1)}（${Number(u.reviewCount||0)}件）</span></div></div>
   <p><button class="btn block" onclick="go('jobForm')">＋ 新しい案件を掲載する</button></p>
   <h2>新着応募</h2>${pending.length?pending.slice(0,5).map(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); const w=profileOf(a.workerId); return `<div class="card"><b>${esc(w?w.nickname:"")}</b> さんが「${esc(j?j.title:"")}」に応募しました。<br><span class="muted">${esc(a.message||"")}</span><p><button class="btn small" onclick="go('applicants')">応募者を確認</button></p></div>`;}).join(""):'<div class="card">新着・未対応の応募はありません。</div>'}
   <h2>案件ごとの募集状況</h2>${myJobs.length?myJobs.map(j=>`<div class="card"><h3>${esc(j.title)}</h3><p class="muted">状態：${esc(jobStatusLabel(j.status))} ・ 応募 ${state.applications.filter(a=>a.jobId===j.id).length}件 ・ ${esc(fmtDate(j.date))}</p></div>`).join(""):'<div class="card">案件はまだありません。</div>'}${footerHtml()}`;
@@ -730,7 +745,7 @@ async function saveJob(btn, editId, statusWanted){
 function renderApplicants(){
   const u=currentUser(); const myJobs=state.jobs.filter(j=>j.clientId===u.id); const apps=state.applications.filter(a=>myJobs.some(j=>j.id===a.jobId));
   $app.innerHTML=`<h2>応募者管理</h2>${connErrorHtml()}`+(apps.length?apps.map(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); const w=profileOf(a.workerId); if(!j||!w) return ""; return `<div class="card"><h3>${esc(j.title)}</h3>
-  <p><b>${esc(w.nickname)}</b> <span class="stars">${stars(w.rating)}</span> ${Number(w.rating||0).toFixed(1)}（${Number(w.reviewCount||0)}件）／完了 ${Number(w.completedCount||0)}件<br><span class="muted">応募メッセージ：${esc(a.message||"—")}</span><br>状態：<b>${esc(appStatusLabel(a.status))}</b></p>
+  <p><b>${esc(w.nickname)}</b> <span class="stars">${stars(w.rating)}</span> ${Number(w.rating||0).toFixed(1)}（${Number(w.reviewCount||0)}件）／完了 ${Number(w.completedCount||0)}件<br><span class="muted">応募メッセージ：${esc(a.message||"—")}</span><br>状態：<b>${esc(appStatusLabel(a.status))}</b></p><p><button class="btn sub small" onclick="go('profileView','${a.workerId}')">作業者プロフィール・口コミを見る</button> <button class="btn ghost small" onclick="toggleFavorite(this,'${a.workerId}')">${isFavorite(a.workerId)?"お気に入り解除":"お気に入り登録（無料）"}</button></p>
   ${a.negotiation?`<div class="info"><b>日程・条件の提案</b>：${esc(fmtDate(a.negotiation.date))} ${esc(a.negotiation.startTime)}〜${esc(a.negotiation.endTime)} ／ ${esc(a.negotiation.note||"")}（提案元：${a.negotiation.by==="client"?"依頼主":"作業者"}・${esc(a.negotiation.status==="pending"?"回答待ち":a.negotiation.status==="accepted"?"承認済み":"拒否済み")}）</div>
   ${a.negotiation.status==="pending"&&a.negotiation.by==="worker"?`<div class="grid2"><button class="btn" onclick="clientRespondNegotiation(this,'${a.id}','accept')">作業者の提案を承認</button><button class="btn danger" onclick="clientRespondNegotiation(this,'${a.id}','reject')">拒否</button></div>`:""} `:""}
   ${["applied","negotiating"].includes(a.status)?`<div class="grid2"><button class="btn" onclick="setApplication(this,'${a.id}','agreed_direct')">採用（条件合意へ）</button><button class="btn danger" onclick="setApplication(this,'${a.id}','rejected')">不採用</button></div>
@@ -795,7 +810,9 @@ async function ensureContract(a, j){
     title:j.title, description:j.description, work_place:j.workPlace, meeting_place:j.meetingPlace,
     work_date:terms.date||j.date, start_time:terms.startTime||j.startTime, end_time:terms.endTime||j.endTime,
     reward_amount:j.reward, reward_type:j.rewardType, tax:j.tax, cancel_policy:j.cancelPolicy,
-    payment_terms:"採用・契約確定時に依頼主が事前決済し、作業完了・報酬確定後に週払い（金曜）で支払う（Phase 1はテストモード）",
+    payment_terms:"採用・契約確定時に依頼主が事前決済し、作業完了・報酬確定後に週払い（金曜）で支払う（決済はテストモード）",
+    scope:"案件詳細に記載された業務の範囲内とする",
+    responsibility:"業務範囲外の作業は双方の再合意が必要。事故・損害等が発生した場合は双方で協議し、必要に応じて運営が確認する", 
     agreed_at:terms.agreedAt||nowIso()
   };
   const { data, error } = await sb.from("contracts").insert({
@@ -808,7 +825,7 @@ async function ensureContract(a, j){
     if(again.data){ a.contract=uiApplication({id:a.id,job_id:a.jobId,worker_id:a.workerId}, null, again.data).contract; return a.contract; }
     throw error;
   }
-  a.contract = { id:data.id, status:data.status, clientAgreed:false, workerAgreed:false, clientAgreedAt:null, workerAgreedAt:null };
+  a.contract = { id:data.id, status:data.status, clientAgreed:false, workerAgreed:false, clientAgreedAt:null, workerAgreedAt:null, termsSnapshot:snapshot };
   return a.contract;
 }
 function renderContract(appId){
@@ -816,26 +833,33 @@ function renderContract(appId){
   const u=currentUser(); const j=state.jobs.find(x=>x.id===a.jobId); if(!j){ $app.innerHTML=`<div class="card">案件が見つかりません。</div>`; return; }
   const w=profileOf(a.workerId); const c=clientOf(j);
   const t=a.agreedTerms||{date:j.date,startTime:j.startTime,endTime:j.endTime};
-  const con=a.contract||{clientAgreed:false,workerAgreed:false,clientAgreedAt:null,workerAgreedAt:null,status:"pending_agreement"};
+  const con=a.contract||{clientAgreed:false,workerAgreed:false,clientAgreedAt:null,workerAgreedAt:null,status:"pending_agreement",termsSnapshot:null};
+  const snap=con.termsSnapshot||null;
+  const payTerms = snap&&snap.payment_terms ? snap.payment_terms : "本番では採用・契約確定時に依頼主が事前決済し、作業完了・報酬確定後に週払い（金曜）で支払います。現在は決済はテストモードのため未実施です。";
+  const cancelPol = snap&&snap.cancel_policy ? snap.cancel_policy : j.cancelPolicy;
+  const scopeText = snap ? [snap.scope||"", snap.responsibility||""].filter(Boolean).join("／") : "案件詳細に記載の業務範囲内とし、範囲外の作業は双方の再合意が必要です。";
   const mine = u.id===a.workerId ? "worker" : (j.clientId===u.id ? "client" : null);
   const contracted = a.status==="contracted" || con.status==="agreed";
   $app.innerHTML=`<h2>契約内容の確認</h2>${connErrorHtml()}<div class="card">
   <div class="listrow"><span>依頼主</span><b>${esc(c?((c.clientProfile&&c.clientProfile.company)||c.nickname):"")}</b></div>
   <div class="listrow"><span>作業者</span><b>${esc(w?w.nickname:"")}</b></div>
-  <div class="listrow"><span>業務内容</span><span>${esc(j.title)}<br><span class="muted">${esc(j.description)}</span></span></div>
-  <div class="listrow"><span>作業日時</span><b>${esc(fmtDate(t.date))} ${esc(t.startTime)}〜${esc(t.endTime)}</b></div>
-  <div class="listrow"><span>作業場所</span><span>${esc(j.workPlace)}（集合：${esc(j.meetingPlace)}）</span></div>
-  <div class="listrow"><span>報酬</span><b>${yen(j.reward)} / ${esc(j.rewardType)}（${esc(j.tax)}）</b></div>
-  <div class="listrow"><span>支払条件</span><span>本番では採用・契約確定時に依頼主が事前決済し、作業完了・報酬確定後に週払い（金曜）で支払います。<b>現在は決済はテストモードのため未実施です。</b></span></div>
-  <div class="listrow"><span>キャンセル条件</span><span>${esc(j.cancelPolicy)}</span></div>
-  <div class="listrow"><span>業務範囲・責任範囲</span><span>案件詳細に記載の業務範囲内とし、範囲外の作業は双方の再合意が必要です。</span></div>
+  <div class="listrow"><span>業務内容</span><span>${esc(snap&&snap.title?snap.title:j.title)}<br><span class="muted">${esc(snap&&snap.description?snap.description:j.description)}</span></span></div>
+  <div class="listrow"><span>作業日時</span><b>${esc(fmtDate(snap&&snap.work_date?snap.work_date:t.date))} ${esc(snap&&snap.start_time?snap.start_time:t.startTime)}〜${esc(snap&&snap.end_time?snap.end_time:t.endTime)}</b></div>
+  <div class="listrow"><span>作業場所</span><span>${esc(snap&&snap.work_place?snap.work_place:j.workPlace)}（集合：${esc(snap&&snap.meeting_place?snap.meeting_place:j.meetingPlace)}）</span></div>
+  <div class="listrow"><span>報酬</span><b>${yen(snap&&snap.reward_amount!=null?snap.reward_amount:j.reward)} / ${esc(snap&&snap.reward_type?snap.reward_type:j.rewardType)}（${esc(snap&&snap.tax?snap.tax:j.tax)}）</b></div>
+  <div class="listrow"><span>サービス手数料</span><span>${yen(feeOf(j.reward))}（依頼主負担・合計 ${yen(clientTotal(j.reward))}）</span></div>
+  <div class="listrow"><span>支払条件</span><span>${esc(payTerms)}</span></div>
+  <div class="listrow"><span>キャンセル条件</span><span>${esc(cancelPol)}</span></div>
+  <div class="listrow"><span>業務範囲・責任範囲</span><span>${esc(scopeText)}</span></div>
   <div class="listrow"><span>合意日時</span><span>${a.agreedTerms&&a.agreedTerms.agreedAt?esc(new Date(a.agreedTerms.agreedAt).toLocaleString("ja-JP")):"—"}</span></div>
   <hr class="sep"><h3>双方の確認・同意履歴</h3>
   <p>依頼主：${con.clientAgreed?`確認・同意済み（${esc(new Date(con.clientAgreedAt).toLocaleString("ja-JP"))}）`:"未確認"}<br>作業者：${con.workerAgreed?`確認・同意済み（${esc(new Date(con.workerAgreedAt).toLocaleString("ja-JP"))}）`:"未確認"}</p>
   <p class="tiny">※ この確認操作は契約内容を確認・同意した履歴を保存するものであり、法的に有効な電子署名と断定するものではありません。電子契約サービス連携は Phase 3 です。</p>
   ${contracted?`<div class="info"><b>契約確定（決済はテストモードのため未実施）</b><br>事前決済は Phase 3 で決済事業者の承認後に有効化します。</div>`
   : mine?`<button class="btn block" onclick="agreeContract(this,'${a.id}','${mine}')" ${ (mine==="client"&&con.clientAgreed)||(mine==="worker"&&con.workerAgreed)?"disabled":""}>契約内容を確認・同意する</button>`:`<div class="info">当事者のみが同意操作できます。</div>`}
-  </div>${footerHtml()}`;
+  </div>
+  ${contracted?phase2ContractSection(a.id):""}
+  ${footerHtml()}`;
 }
 async function agreeContract(btn, appId, side){
   const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId); if(!j) return;
@@ -880,7 +904,7 @@ function renderMypage(){
   <p><button class="btn sub block" onclick="go('notifications')">通知を見る${unreadCount()?`（未読 ${unreadCount()}）`:""}</button></p>
   ${u.role==="admin"?`<p><button class="btn gold block" onclick="go('admin')">管理者画面を開く</button></p>`:""}
   <p><button class="btn ghost block" onclick="doLogout()">ログアウト</button></p></div>
-  <div class="card"><h3>報酬・支払い（Phase 2以降）</h3><p class="muted">確定報酬・振込予定・早期払いデモは Phase 2 で実装します。通常払いは毎週金曜日、早期払いは有料オプションとして設計しています。</p></div>
+  ${mypagePhase2Html()}
   ${footerHtml()}`;
 }
 function renderProfileEdit(){
@@ -953,6 +977,594 @@ async function saveAdminProfile(btn){
   });
 }
 
+
+/* ============================================================
+   Phase 2: 取引管理
+   - 契約条件確認の強化 (terms_snapshot の支払/キャンセル/範囲/責任を表示)
+   - メッセージ (conversations / messages) ※画像添付は未実装 (テキストのみ)
+   - 作業開始・完了報告 (work_reports) / 48時間自動確認は表示時判定
+   - 相互口コミ (reviews) ※公開は双方投稿完了 or 報酬確定から14日経過後
+     (DB側 publish_due_reviews() が判定。003_phase2.sql が必要)
+   - ランキング / お気に入り / 有料指名デモ (課金なし)
+   - 報酬管理・週払い計算 / 早期払いデモ (送金なし)
+   ============================================================ */
+const REVIEW_DEADLINE_DAYS = 14;
+const CLIENT_REVIEW_ITEMS = [["punctual","時間を守ったか"],["quality","作業品質"],["communication","コミュニケーション"],["reliability","信頼性"],["again","また依頼したいか"]];
+const WORKER_REVIEW_ITEMS = [["accuracy","案件内容が正確だったか"],["safety","現場環境・安全面"],["support","担当者の対応"],["payment","報酬が期日通り支払われたか"],["again","また仕事を受けたいか"]];
+let chatState = { convId:null };
+let rankState = { cat:"", area:"" };
+
+function uiWorkReport(r){ return { id:r.id, contractId:r.contract_id, workerId:r.worker_id, status:r.status||"not_started", startedAt:r.started_at, completedAt:r.completed_at, memo:r.memo||"", clientConfirmedAt:r.client_confirmed_at, autoConfirmAt:r.auto_confirm_at, createdAt:r.created_at }; }
+function uiReview(r){ return { id:r.id, contractId:r.contract_id, reviewerId:r.reviewer_id, revieweeId:r.reviewee_id, rating:Number(r.rating||0), scores:r.category_scores||{}, comment:r.comment||"", published:!!r.is_published, createdAt:r.created_at }; }
+function uiConversation(r){ return { id:r.id, jobId:r.job_id, contractId:r.contract_id, clientId:r.client_id, workerId:r.worker_id, createdAt:r.created_at }; }
+function uiMessage(r){ return { id:r.id, conversationId:r.conversation_id, senderId:r.sender_id, body:r.body||"", imageUrl:r.image_url||null, readAt:r.read_at, createdAt:r.created_at }; }
+function uiNomination(r){ return { id:r.id, clientId:r.client_id, workerId:r.worker_id, jobId:r.job_id||null, fee:Number(r.nomination_fee||0), share:Number(r.worker_share_rate!=null?r.worker_share_rate:0.8), status:r.status||"requested", isDemo:r.is_demo!==false, createdAt:r.created_at }; }
+function uiPayoutRequest(r){ return { id:r.id, workerId:r.worker_id, contractId:r.contract_id||null, amount:Number(r.amount||0), fee:Number(r.fee_amount||0), status:r.status||"scheduled", requestedAt:r.requested_at, scheduledDate:r.scheduled_date||null, isDemo:r.is_demo!==false }; }
+
+function reportOf(contractId){ return contractId ? (state.workReports[contractId]||null) : null; }
+function effStatus(wr){
+  if(!wr) return "not_started";
+  if(wr.status==="completed_reported" && wr.autoConfirmAt && new Date(wr.autoConfirmAt).getTime()<=Date.now()) return "auto_confirmed";
+  return wr.status;
+}
+function reportStatusLabel(s){ return {not_started:"未開始",started:"作業中",completed_reported:"完了報告済み（依頼主の確認待ち）",confirmed:"報酬確定",auto_confirmed:"報酬確定（自動確認）",disputed:"異議申立て中（報酬は保留）"}[s]||s; }
+function confirmTimeOf(wr){ if(!wr) return null; const s=effStatus(wr); if(s==="confirmed") return wr.clientConfirmedAt; if(s==="auto_confirmed") return wr.autoConfirmAt; return null; }
+function isRewardConfirmed(contractId){ const wr=reportOf(contractId); if(!wr) return false; const s=effStatus(wr); return s==="confirmed"||s==="auto_confirmed"; }
+function appContractId(a){ return a && a.contract ? a.contract.id : null; }
+function reviewsOf(contractId){ return state.reviews.filter(r=>r.contractId===contractId); }
+function myReviewOf(contractId){ return state.user ? (reviewsOf(contractId).find(r=>r.reviewerId===state.user.id)||null) : null; }
+function otherReviewOf(contractId){ return state.user ? (reviewsOf(contractId).find(r=>r.reviewerId!==state.user.id)||null) : null; }
+function reviewDeadlineBase(contractId){ const wr=reportOf(contractId); return wr ? confirmTimeOf(wr) : null; }
+function payoutSchedule(completedAtIso, confirmedAtIso){
+  if(!completedAtIso) return null;
+  const base=new Date(completedAtIso); const d=new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  const dow=(d.getDay()+6)%7;
+  const monday=new Date(d); monday.setDate(d.getDate()-dow);
+  const sunday=new Date(monday); sunday.setDate(monday.getDate()+6);
+  const deadline=new Date(sunday); deadline.setDate(sunday.getDate()+2); deadline.setHours(18,0,0,0);
+  const friday=new Date(sunday); friday.setDate(sunday.getDate()+5);
+  if(confirmedAtIso && new Date(confirmedAtIso)>deadline) friday.setDate(friday.getDate()+7);
+  return { monday:monday, sunday:sunday, deadline:deadline, friday:friday };
+}
+function fmtDay(d){ if(!d) return "—"; const x=(d instanceof Date)?d:new Date(d); if(isNaN(x)) return "—"; return x.toLocaleDateString("ja-JP",{month:"long",day:"numeric",weekday:"short"}); }
+function bayesScore(p){ const n=Number(p.reviewCount||0), avg=Number(p.rating||0); return (n*avg + 10*3.0)/(n+10); }
+function isFavorite(workerId){ return state.favorites.some(f=>f.workerId===workerId); }
+function unreadMessageCount(){
+  let n=0; const u=state.user; if(!u) return 0;
+  state.conversations.forEach(c=>{ (state.messagesByConv[c.id]||[]).forEach(m=>{ if(m.senderId!==u.id && !m.readAt) n++; }); });
+  return n;
+}
+
+async function q2(promise){ try{ const r=await promise; if(r.error){ console.warn("phase2 load", r.error); return null; } return r.data; }catch(e){ console.warn("phase2 load", e); return null; } }
+async function loadPhase2(){
+  if(!state.user || !sb) return;
+  /* 公開期限が来たレビューを公開 (003 の関数。未実行環境では失敗を無視) */
+  try{ await sb.rpc("publish_due_reviews"); }catch(e){ /* 003未実行時は無視 */ }
+  const wrRows = await q2(sb.from("work_reports").select("*").order("created_at",{ascending:false}));
+  if(wrRows){
+    state.workReports={};
+    wrRows.forEach(r=>{ if(!state.workReports[r.contract_id]) state.workReports[r.contract_id]=uiWorkReport(r); });
+    /* 自動確認の確定をDBにも反映 (表示時判定の結果を保存) */
+    wrRows.forEach(r=>{
+      if(r.status==="completed_reported" && r.auto_confirm_at && new Date(r.auto_confirm_at).getTime()<=Date.now()){
+        sb.from("work_reports").update({ status:"auto_confirmed" }).eq("id", r.id).then(()=>{}, ()=>{});
+        const m=state.workReports[r.contract_id]; if(m && m.id===r.id) m.status="auto_confirmed";
+      }
+    });
+    await fetchProfilesByIds(wrRows.map(r=>r.worker_id));
+  }
+  const rvRows = await q2(sb.from("reviews").select("*").order("created_at",{ascending:false}));
+  if(rvRows){ state.reviews=rvRows.map(uiReview); await fetchProfilesByIds(state.reviews.flatMap(r=>[r.reviewerId, r.revieweeId])); }
+  const cvRows = await q2(sb.from("conversations").select("*").order("created_at",{ascending:false}));
+  if(cvRows){ state.conversations=cvRows.map(uiConversation); await fetchProfilesByIds(state.conversations.flatMap(c=>[c.clientId, c.workerId])); }
+  const fvRows = await q2(sb.from("favorites").select("*").order("created_at",{ascending:false}));
+  if(fvRows){ state.favorites=fvRows.map(f=>({id:f.id, clientId:f.client_id, workerId:f.worker_id})); await fetchProfilesByIds(state.favorites.map(f=>f.workerId)); }
+  const nmRows = await q2(sb.from("nominations").select("*").order("created_at",{ascending:false}));
+  if(nmRows){ state.nominations=nmRows.map(uiNomination); await fetchProfilesByIds(state.nominations.flatMap(n=>[n.clientId, n.workerId])); }
+  const prRows = await q2(sb.from("payout_requests").select("*").order("created_at",{ascending:false}));
+  if(prRows) state.payoutRequests=prRows.map(uiPayoutRequest);
+  const poRows = await q2(sb.from("payout_records").select("*").order("created_at",{ascending:false}));
+  if(poRows) state.payoutRecords=poRows;
+  const payRows = await q2(sb.from("payment_records").select("*").order("created_at",{ascending:false}));
+  if(payRows) state.payments=payRows;
+  const dpRows = await q2(sb.from("disputes").select("*").order("created_at",{ascending:false}));
+  if(dpRows) state.disputes=dpRows.map(d=>({id:d.id, contractId:d.contract_id, reporterId:d.reporter_id, reason:d.reason||"", status:d.status||"open", resolutionNote:d.resolution_note||"", createdAt:d.created_at}));
+  const rrRows = await q2(sb.from("review_reports").select("*").order("created_at",{ascending:false}));
+  if(rrRows) state.reviewReports=rrRows.map(d=>({id:d.id, reviewId:d.review_id, reporterId:d.reporter_id, reason:d.reason||"", status:d.status||"open", createdAt:d.created_at}));
+  const urRows = await q2(sb.from("user_reports").select("*").order("created_at",{ascending:false}));
+  if(urRows) state.userReports=urRows.map(d=>({id:d.id, reporterId:d.reporter_id, reportedUserId:d.reported_user_id, jobId:d.job_id, reason:d.reason||"", status:d.status||"open", createdAt:d.created_at}));
+  /* ランキング用: 全プロフィール (評価のみ。連絡先は取得しない) と作業者詳細 */
+  const rkRows = await q2(sb.from("profiles").select("id,nickname,role,rating_avg,review_count,completed_count,status"));
+  if(rkRows) state.rankingProfiles=rkRows.map(r=>({id:r.id, nickname:r.nickname||"", role:r.role, rating:Number(r.rating_avg||0), reviewCount:Number(r.review_count||0), completedCount:Number(r.completed_count||0), status:r.status||"active"}));
+  const wpRows = await q2(sb.from("worker_profiles").select("*"));
+  if(wpRows){ state.workerProfilesById={}; wpRows.forEach(r=>{ state.workerProfilesById[r.profile_id]={ bio:r.bio||"", area:r.area||"", categories:r.category_ids||[], qualifications:r.qualifications||"", experienceYears:Number(r.experience_years||0), availability:r.availability||"", hasVehicle:!!r.has_vehicle, hasTools:!!r.has_tools }; }); }
+}
+
+/* ---------- 契約画面の Phase 2 セクション (作業報告・口コミ・メッセージ) ---------- */
+function phase2ContractSection(appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a || a.status!=="contracted") return "";
+  const u=state.user; const j=state.jobs.find(x=>x.id===a.jobId); if(!j) return "";
+  const cid=appContractId(a); if(!cid) return "";
+  const wr=reportOf(cid); const es=effStatus(wr);
+  const mine = u.id===a.workerId ? "worker" : (j.clientId===u.id ? "client" : null);
+  if(!mine) return "";
+  let h=`<div class="card"><h3>メッセージ</h3><p class="muted">この案件の当事者同士で連絡できます（テキストのみ。画像添付は未実装です）。</p><button class="btn sub block" onclick="startChat(this,'${a.id}')">メッセージを開く</button></div>`;
+  /* --- 作業報告 --- */
+  h+=`<div class="card"><h3>作業の開始・完了報告</h3><p>状態：<b>${esc(reportStatusLabel(es))}</b></p>`;
+  if(wr && wr.startedAt) h+=`<p class="small">開始報告：${esc(new Date(wr.startedAt).toLocaleString("ja-JP"))}</p>`;
+  if(wr && wr.completedAt) h+=`<p class="small">完了報告：${esc(new Date(wr.completedAt).toLocaleString("ja-JP"))}${wr.memo?`<br>メモ：${esc(wr.memo)}`:""}</p>`;
+  if(es==="completed_reported" && wr && wr.autoConfirmAt) h+=`<div class="info">依頼主が確認しない場合、<b>${esc(new Date(wr.autoConfirmAt).toLocaleString("ja-JP"))}</b>（完了報告から${Number(state.settings.autoConfirmHours)}時間後）に自動確認され、報酬が確定します。</div>`;
+  if(es==="disputed") h+=`<div class="notice error">異議申立て中のため、この案件の報酬は保留されています。運営が内容を確認します。</div>`;
+  if(isRewardConfirmed(cid)) h+=`<div class="info"><b>報酬が確定しました：${yen(j.reward)}</b>（確定日時：${esc(new Date(confirmTimeOf(wr)).toLocaleString("ja-JP"))}）</div>`;
+  if(mine==="worker"){
+    if(es==="not_started") h+=`<p><button class="btn block" onclick="reportStart(this,'${a.id}')">作業開始を報告する</button></p>`;
+    else if(es==="started") h+=`<label>作業内容メモ</label><textarea id="wr_memo_${cid}" placeholder="実施した作業内容を記入してください"></textarea><p><button class="btn block" onclick="reportComplete(this,'${a.id}')">作業完了を報告する</button></p><p class="tiny">写真添付は未実装です（メモのみ）。</p>`;
+  }
+  if(mine==="client"){
+    if(es==="completed_reported") h+=`<p><button class="btn block" onclick="clientConfirmWork(this,'${a.id}')">完了を確認する（報酬が確定します）</button></p><label>異議申立て（理由）</label><textarea id="dp_reason_${cid}" placeholder="作業内容に問題がある場合は理由を記入してください"></textarea><p><button class="btn danger block" onclick="clientDispute(this,'${a.id}')">異議を申し立てる（この案件の報酬のみ保留）</button></p>`;
+    else if(es==="started"||es==="not_started") h+=`<p class="muted">作業者の開始・完了報告をお待ちください。</p>`;
+  }
+  h+=`</div>`;
+  /* --- 口コミ --- */
+  if(isRewardConfirmed(cid)){
+    const my=myReviewOf(cid), other=otherReviewOf(cid);
+    const items = mine==="client" ? CLIENT_REVIEW_ITEMS : WORKER_REVIEW_ITEMS;
+    h+=`<div class="card"><h3>相互口コミ・評価</h3><p class="tiny">評価は、双方の投稿が完了するか、報酬確定から${REVIEW_DEADLINE_DAYS}日が経過するまで相手に公開されません。</p>`;
+    if(my){
+      h+=`<p><b>あなたの評価（投稿済み）</b>：<span class="stars">${stars(my.rating)}</span> ${my.rating}／5 ${my.published?'<span class="badge gold">公開中</span>':'<span class="badge gray">公開待ち（相手の投稿完了まで非公開）</span>'}<br><span class="muted">${esc(my.comment||"")}</span></p>`;
+    } else {
+      h+=`<label>総合評価</label><select id="rv_rating_${cid}">${[5,4,3,2,1].map(n=>`<option value="${n}">${n}（${n===5?"とても良い":n===4?"良い":n===3?"普通":n===2?"やや悪い":"悪い"}）</option>`).join("")}</select>`;
+      items.forEach(([k,label])=>{ h+=`<label>${esc(label)}</label><select class="rv_item_${cid}" data-key="${k}">${[5,4,3,2,1].map(n=>`<option value="${n}">${n}</option>`).join("")}</select>`; });
+      h+=`<label>コメント</label><textarea id="rv_comment_${cid}" placeholder="仕事の感想を書いてください"></textarea><p><button class="btn block" onclick="submitReview(this,'${a.id}')">口コミを投稿する</button></p>`;
+    }
+    if(other){
+      if(other.published){
+        const op=profileOf(other.reviewerId);
+        h+=`<hr class="sep"><p><b>相手からの評価</b>（${esc(op?op.nickname:"")}）：<span class="stars">${stars(other.rating)}</span> ${other.rating}／5<br><span class="muted">${esc(other.comment||"")}</span></p><p><button class="btn danger small" onclick="reportReview(this,'${other.id}')">この口コミを通報する</button></p>`;
+      } else {
+        h+=`<p class="muted">相手の評価は投稿済みですが、公開条件を満たすまで内容は表示されません。</p>`;
+      }
+    } else {
+      h+=`<p class="muted">相手の評価はまだ投稿されていません。</p>`;
+    }
+    h+=`</div>`;
+  }
+  return h;
+}
+async function reportStart(btn, appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId); const cid=appContractId(a); if(!cid) return;
+  await busy(btn, async ()=>{
+    const wr=reportOf(cid);
+    let error=null;
+    if(wr){ ({ error } = await sb.from("work_reports").update({ status:"started", started_at:nowIso() }).eq("id", wr.id)); }
+    else { ({ error } = await sb.from("work_reports").insert({ contract_id:cid, worker_id:state.user.id, status:"started", started_at:nowIso() })); }
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。開始報告は保存されていません。"); render(); return; }
+    if(j) await notifyDb(j.clientId,"work_started","作業開始の報告",`「${j.title}」の作業が開始されました。`,j.id,a.id);
+    await refreshAll(); toast("作業開始を報告しました"); render();
+  });
+}
+async function reportComplete(btn, appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId); const cid=appContractId(a); if(!cid) return;
+  const memoEl=document.getElementById("wr_memo_"+cid); const memo=memoEl?memoEl.value.trim():"";
+  const auto=new Date(Date.now()+Number(state.settings.autoConfirmHours||48)*3600*1000).toISOString();
+  await busy(btn, async ()=>{
+    const wr=reportOf(cid);
+    let error=null;
+    const patch={ status:"completed_reported", completed_at:nowIso(), auto_confirm_at:auto, memo:memo };
+    if(wr){ ({ error } = await sb.from("work_reports").update(patch).eq("id", wr.id)); }
+    else { ({ error } = await sb.from("work_reports").insert(Object.assign({ contract_id:cid, worker_id:state.user.id, started_at:nowIso() }, patch))); }
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。完了報告は保存されていません。"); render(); return; }
+    if(j) await notifyDb(j.clientId,"work_completed","作業完了の報告",`「${j.title}」の作業完了が報告されました。内容をご確認ください。`,j.id,a.id);
+    await refreshAll(); toast("作業完了を報告しました"); render();
+  });
+}
+async function clientConfirmWork(btn, appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId); const cid=appContractId(a); const wr=reportOf(cid); if(!wr) return;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("work_reports").update({ status:"confirmed", client_confirmed_at:nowIso() }).eq("id", wr.id);
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。完了確認は保存されていません。"); render(); return; }
+    if(j){
+      await notifyDb(a.workerId,"reward_confirmed","報酬が確定しました",`「${j.title}」の報酬 ${yen(j.reward)} が確定しました。`,j.id,a.id);
+      await notifyDb(a.workerId,"review_request","口コミ投稿のお願い",`「${j.title}」の口コミ・評価を投稿してください（双方の投稿完了まで公開されません）。`,j.id,a.id);
+      await notifyDb(j.clientId,"review_request","口コミ投稿のお願い",`「${j.title}」の口コミ・評価を投稿してください（双方の投稿完了まで公開されません）。`,j.id,a.id);
+    }
+    await refreshAll(); toast("完了を確認し、報酬が確定しました"); render();
+  });
+}
+async function clientDispute(btn, appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId); const cid=appContractId(a); const wr=reportOf(cid); if(!wr) return;
+  const el=document.getElementById("dp_reason_"+cid); const reason=el?el.value.trim():"";
+  if(!reason) return alert("異議申立ての理由を入力してください。");
+  if(!confirm("異議を申し立てますか？この案件の報酬は運営確認が終わるまで保留されます。")) return;
+  await busy(btn, async ()=>{
+    const { error:e1 } = await sb.from("disputes").insert({ contract_id:cid, reporter_id:state.user.id, reason:reason });
+    if(e1){ setConnError(e1); alert("サーバーに接続できませんでした。異議申立ては保存されていません。"); render(); return; }
+    const { error:e2 } = await sb.from("work_reports").update({ status:"disputed" }).eq("id", wr.id);
+    if(e2){ setConnError(e2); alert("申立ては登録しましたが、状態の更新に失敗しました。"); render(); return; }
+    if(j) await notifyDb(a.workerId,"dispute","異議申立てがありました",`「${j.title}」について依頼主から異議申立てがあり、報酬は保留されました。運営が確認します。`,j.id,a.id);
+    await refreshAll(); toast("異議を申し立てました"); render();
+  });
+}
+async function submitReview(btn, appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId); const cid=appContractId(a); if(!cid||!j) return;
+  const rating=Number(document.getElementById("rv_rating_"+cid).value||5);
+  const scores={}; document.querySelectorAll(".rv_item_"+cid).forEach(s=>{ scores[s.dataset.key]=Number(s.value||5); });
+  const comment=document.getElementById("rv_comment_"+cid).value.trim();
+  const revieweeId = state.user.id===a.workerId ? j.clientId : a.workerId;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("reviews").insert({ contract_id:cid, reviewer_id:state.user.id, reviewee_id:revieweeId, rating:rating, category_scores:scores, comment:comment, is_published:false });
+    if(error){
+      if(error.code==="23505") alert("この契約の口コミは投稿済みです。");
+      else { setConnError(error); alert("サーバーに接続できませんでした。口コミは保存されていません（DB設定 003 が必要な場合があります）。"); }
+      render(); return;
+    }
+    await notifyDb(revieweeId,"review_posted","口コミが投稿されました",`「${j.title}」の口コミが投稿されました。双方の投稿完了（または期限経過）まで内容は公開されません。`,j.id,a.id);
+    try{ await sb.rpc("publish_due_reviews"); }catch(e){ /* 003未実行時は次回表示時に判定 */ }
+    await refreshAll(); toast("口コミを投稿しました"); render();
+  });
+}
+async function reportReview(btn, reviewId){
+  const reason=prompt("通報理由を入力してください（不適切な内容・事実と異なる内容など）");
+  if(!reason) return;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("review_reports").insert({ review_id:reviewId, reporter_id:state.user.id, reason:reason });
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。通報は保存されていません。"); render(); return; }
+    toast("通報しました。運営が確認します。");
+  });
+}
+
+
+/* ---------- メッセージ ---------- */
+async function startChat(btn, appId){
+  const a=state.applications.find(x=>x.id===appId); if(!a) return; const j=state.jobs.find(x=>x.id===a.jobId); if(!j) return;
+  const cid=appContractId(a); if(!cid){ alert("契約確定後にメッセージを利用できます。"); return; }
+  await busy(btn, async ()=>{
+    let conv=state.conversations.find(c=>c.contractId===cid);
+    if(!conv){
+      const rows=await q2(sb.from("conversations").select("*").eq("contract_id", cid));
+      if(rows && rows.length) conv=uiConversation(rows[0]);
+    }
+    if(!conv){
+      const { data, error } = await sb.from("conversations").insert({ job_id:j.id, contract_id:cid, client_id:j.clientId, worker_id:a.workerId }).select("*").single();
+      if(error){
+        const rows=await q2(sb.from("conversations").select("*").eq("contract_id", cid));
+        if(rows && rows.length) conv=uiConversation(rows[0]);
+        else { setConnError(error); alert("サーバーに接続できませんでした。会話を作成できませんでした。"); render(); return; }
+      } else conv=uiConversation(data);
+      state.conversations.push(conv);
+    }
+    go("chat", conv.id);
+  });
+}
+function renderMessages(){
+  const u=state.user; if(!u){ go("login"); return; }
+  const list=state.conversations;
+  $app.innerHTML=`<h2>メッセージ</h2>${connErrorHtml()}<p class="tiny">画像添付は未実装です（テキストのみ）。メッセージは関係する当事者だけが閲覧できます。</p>`+
+  (list.length?list.map(c=>{
+    const j=state.jobs.find(x=>x.id===c.jobId); const otherId = u.id===c.clientId ? c.workerId : c.clientId; const op=profileOf(otherId);
+    const msgs=state.messagesByConv[c.id]||[]; const last=msgs[msgs.length-1];
+    const unread=msgs.filter(m=>m.senderId!==u.id && !m.readAt).length;
+    return `<div class="card job" onclick="go('chat','${c.id}')"><h3>${esc(j?j.title:"案件")}</h3><p class="muted">相手：${esc(op?op.nickname:"")} ${unread?`<span class="badge red">未読 ${unread}</span>`:""}<br>${last?esc(last.body.slice(0,60))+"<br><span class='tiny'>"+esc(new Date(last.createdAt).toLocaleString("ja-JP"))+"</span>":"まだメッセージはありません"}</p></div>`;
+  }).join(""):'<div class="card">会話はまだありません。契約が確定すると、契約画面からメッセージを始められます。</div>')+footerHtml();
+}
+function renderChat(convId){
+  const u=state.user; if(!u){ go("login"); return; }
+  const c=state.conversations.find(x=>x.id===convId);
+  if(!c){ $app.innerHTML=`<div class="card">会話が見つかりません。</div>`; return; }
+  const j=state.jobs.find(x=>x.id===c.jobId); const otherId = u.id===c.clientId ? c.workerId : c.clientId; const op=profileOf(otherId);
+  chatState.convId=convId;
+  $app.innerHTML=`<button class="btn ghost small" onclick="go('messages')">← メッセージ一覧へ</button>
+  <div class="card"><h3 style="margin-top:0">${esc(j?j.title:"案件")}</h3><p class="muted">相手：${esc(op?op.nickname:"")} ／ ${j?`<a href="#" onclick="go('jobDetail','${j.id}');return false;">案件情報を見る</a> ・ <a href="#" onclick="go('contract','${(state.applications.find(a=>a.contract&&a.contract.id===c.contractId)||{}).id||''}');return false;">契約情報を見る</a>`:""}</p>
+  <p class="tiny">個人情報の共有や不適切な内容はお控えください。問題がある場合はマイページ・運営への通報をご利用ください。画像添付は未実装です。</p></div>
+  <div id="chatList"><div class="card">読み込み中です…</div></div>
+  <div class="card"><label>メッセージ</label><textarea id="chat_input" placeholder="メッセージを入力してください" style="min-height:64px"></textarea><p><button class="btn block" onclick="sendMessage(this,'${c.id}')">送信する</button></p></div>
+  ${footerHtml()}`;
+  loadChatMessages(convId);
+}
+async function loadChatMessages(convId){
+  const rows=await q2(sb.from("messages").select("*").eq("conversation_id", convId).order("created_at",{ascending:true}).limit(200));
+  if(rows===null){ const el=document.getElementById("chatList"); if(el) el.innerHTML=`<div class="notice error">メッセージを読み込めませんでした。</div>`; return; }
+  state.messagesByConv[convId]=rows.map(uiMessage);
+  renderChatList(convId);
+  /* 相手のメッセージを既読にする */
+  const u=state.user; const unreadIds=(state.messagesByConv[convId]||[]).filter(m=>m.senderId!==u.id && !m.readAt).map(m=>m.id);
+  if(unreadIds.length){
+    const { error } = await sb.from("messages").update({ read_at:nowIso() }).in("id", unreadIds);
+    if(!error){ (state.messagesByConv[convId]||[]).forEach(m=>{ if(unreadIds.includes(m.id)) m.readAt=nowIso(); }); renderChatList(convId); }
+    else console.warn("既読更新には 003 のポリシーが必要です", error);
+  }
+}
+function renderChatList(convId){
+  const el=document.getElementById("chatList"); if(!el) return;
+  const u=state.user; const msgs=state.messagesByConv[convId]||[];
+  el.innerHTML = msgs.length ? msgs.map(m=>{
+    const me=m.senderId===u.id;
+    return `<div style="display:flex;justify-content:${me?"flex-end":"flex-start"};margin:8px 0"><div class="chatmsg ${me?"me":"other"}"><p style="margin:0;white-space:pre-wrap">${esc(m.body)}</p><p class="tiny" style="margin:4px 0 0">${esc(new Date(m.createdAt).toLocaleString("ja-JP"))}${me?(m.readAt?" ・既読":" ・未読"):""}</p></div></div>`;
+  }).join("") : `<div class="card">まだメッセージはありません。</div>`;
+}
+async function sendMessage(btn, convId){
+  const input=document.getElementById("chat_input"); const body=input.value.trim();
+  if(!body) return alert("メッセージを入力してください。");
+  const c=state.conversations.find(x=>x.id===convId); if(!c) return;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("messages").insert({ conversation_id:convId, sender_id:state.user.id, body:body });
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。メッセージは送信されていません。"); return; }
+    const otherId = state.user.id===c.clientId ? c.workerId : c.clientId;
+    const j=state.jobs.find(x=>x.id===c.jobId);
+    await notifyDb(otherId,"message","メッセージが届きました",`「${j?j.title:"案件"}」に新しいメッセージがあります。`,c.jobId,null);
+    input.value="";
+    await loadChatMessages(convId);
+  });
+}
+
+/* ---------- お気に入り / 有料指名デモ ---------- */
+async function toggleFavorite(btn, workerId){
+  const u=state.user; if(!u || u.role!=="client") return;
+  await busy(btn, async ()=>{
+    const ex=state.favorites.find(f=>f.workerId===workerId && f.clientId===u.id);
+    if(ex){
+      const { error } = await sb.from("favorites").delete().eq("id", ex.id);
+      if(error){ setConnError(error); alert("サーバーに接続できませんでした。"); render(); return; }
+      state.favorites=state.favorites.filter(f=>f.id!==ex.id); toast("お気に入りを解除しました");
+    } else {
+      const { data, error } = await sb.from("favorites").insert({ client_id:u.id, worker_id:workerId }).select("*").single();
+      if(error){ setConnError(error); alert("サーバーに接続できませんでした。"); render(); return; }
+      state.favorites.unshift({id:data.id, clientId:data.client_id, workerId:data.worker_id}); toast("お気に入りに登録しました（無料）");
+    }
+    render();
+  });
+}
+function nominationFeeHtml(){
+  const fee=Number(state.settings.nominationFee||1000); const share=Number(state.settings.nominationWorkerShare||0.8);
+  return `<div class="notice"><b>有料指名リクエスト（デモ）</b><br>指名料：<b>${yen(fee)}</b>（作業者への配分 ${yen(Math.round(fee*share))} ／ 運営 ${yen(fee-Math.round(fee*share))}）<br><b>これはデモ機能です。実際の課金は行われません。</b>決済・法務確認が終わるまで課金は無効です。指名が辞退された場合、実運用では指名料は返金される条件を明示します（デモのため課金自体が発生しません）。</div>`;
+}
+async function sendNomination(btn, workerId){
+  const u=state.user; if(!u || u.role!=="client") return;
+  const sel=document.getElementById("nom_job_"+workerId); const jobId=sel&&sel.value?sel.value:null;
+  const fee=Number(state.settings.nominationFee||1000); const share=Number(state.settings.nominationWorkerShare||0.8);
+  if(!confirm(`指名リクエストを送りますか？\n指名料（事前表示）：${yen(fee)}（作業者 ${yen(Math.round(fee*share))}／運営 ${yen(fee-Math.round(fee*share))}）\n※デモ機能のため、実際の課金は行われません。`)) return;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("nominations").insert({ client_id:u.id, worker_id:workerId, job_id:jobId, nomination_fee:fee, worker_share_rate:share, status:"requested", is_demo:true });
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。指名は保存されていません。"); render(); return; }
+    const w=profileOf(workerId);
+    await notifyDb(workerId,"nomination","指名リクエストが届きました",`${u.nickname}さんから指名リクエスト（デモ・課金されません）が届きました。マイページからご確認ください。`,jobId,null);
+    await refreshAll(); toast("指名リクエストを送りました（デモ）"); render();
+  });
+}
+async function respondNomination(btn, nomId, action){
+  const n=state.nominations.find(x=>x.id===nomId); if(!n) return;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("nominations").update({ status: action==="accept"?"accepted":"declined" }).eq("id", nomId);
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。回答は保存されていません。"); render(); return; }
+    if(action==="accept"){
+      await notifyDb(n.clientId,"nomination","指名が承認されました",`指名リクエスト（デモ）が承認されました。${n.jobId?"対象案件から応募・契約フローへ進めます。":"依頼主は案件を作成し、通常の応募・契約フローへ進んでください。"}`,n.jobId,null);
+      toast("指名を承認しました（デモ）");
+    } else {
+      await notifyDb(n.clientId,"nomination","指名への回答",`指名リクエスト（デモ）は辞退されました。`,n.jobId,null);
+      toast("指名を辞退しました");
+    }
+    await refreshAll(); render();
+  });
+}
+function nominationStatusLabel(s){ return {requested:"回答待ち",accepted:"承認済み",declined:"辞退",cancelled:"キャンセル",refunded:"返金済み"}[s]||s; }
+
+/* ---------- プロフィール詳細 (評価・お気に入り・指名) ---------- */
+function renderProfileView(userId){
+  const u=state.user; if(!u){ go("login"); return; }
+  const p=profileOf(userId) || (state.rankingProfiles.find(r=>r.id===userId) ? { id:userId, nickname:state.rankingProfiles.find(r=>r.id===userId).nickname, role:state.rankingProfiles.find(r=>r.id===userId).role, rating:state.rankingProfiles.find(r=>r.id===userId).rating, reviewCount:state.rankingProfiles.find(r=>r.id===userId).reviewCount, completedCount:state.rankingProfiles.find(r=>r.id===userId).completedCount, workerProfile:state.workerProfilesById[userId]||null, clientProfile:null } : null);
+  if(!p){ $app.innerHTML=`<div class="card">プロフィールが見つかりません。</div>`; return; }
+  const wp = p.workerProfile && (p.workerProfile.bio!==undefined) ? p.workerProfile : (state.workerProfilesById[userId]||null);
+  const published=state.reviews.filter(r=>r.revieweeId===userId && r.published);
+  const isWorkerTarget = p.role==="worker";
+  $app.innerHTML=`<button class="btn ghost small" onclick="history.back()">← 戻る</button>
+  <div class="card"><h2 style="margin-top:0">${esc(p.nickname)}</h2>
+  <p><span class="stars">${stars(p.rating)}</span> ${Number(p.rating||0).toFixed(1)}（評価 ${Number(p.reviewCount||0)}件）／仕事完了 ${Number(p.completedCount||0)}件<br><span class="muted">区分：${p.role==="worker"?"作業者":p.role==="client"?"依頼主":"管理者"} ／ 本人確認：${esc(p.identityStatus||"未申請")}</span></p>
+  ${isWorkerTarget && wp?`<div class="listrow"><span>活動エリア</span><span>${esc(wp.area||"—")}</span></div><div class="listrow"><span>対応カテゴリー</span><span>${(wp.categories||[]).map(catName).map(esc).join("、")||"—"}</span></div><div class="listrow"><span>保有資格 / 経験年数</span><span>${esc(wp.qualifications||"—")} / ${Number(wp.experienceYears||0)}年</span></div><div class="listrow"><span>対応可能</span><span>${esc(wp.availability||"—")}</span></div><div class="listrow"><span>車両 / 道具</span><span>${wp.hasVehicle?"車両あり":"車両なし"} / ${wp.hasTools?"道具あり":"道具なし"}</span></div><p>${esc(wp.bio||"")}</p>`:""}
+  ${p.role==="client" && p.clientProfile?`<div class="listrow"><span>会社名・屋号</span><span>${esc(p.clientProfile.company||"—")}</span></div><div class="listrow"><span>所在地</span><span>${esc(p.clientProfile.address||"—")}</span></div><p>${esc(p.clientProfile.description||"")}</p>`:""}
+  </div>
+  ${u.role==="client" && isWorkerTarget && u.id!==userId?`<div class="card"><h3>この作業者へ</h3>
+  <p><button class="btn ${isFavorite(userId)?"ghost":"sub"} block" onclick="toggleFavorite(this,'${userId}')">${isFavorite(userId)?"お気に入り登録済み（解除する）":"お気に入りに登録する（無料）"}</button></p>
+  ${nominationFeeHtml()}
+  <label>指名に紐づける案件（任意）</label><select id="nom_job_${userId}"><option value="">紐づけない（指名のみ）</option>${state.jobs.filter(j=>j.clientId===u.id).map(j=>`<option value="${j.id}">${esc(j.title)}</option>`).join("")}</select>
+  <p><button class="btn gold block" onclick="sendNomination(this,'${userId}')">指名リクエストを送る（デモ・課金されません）</button></p></div>`:""}
+  <h2>口コミ（公開済み）</h2>
+  ${published.length?published.map(r=>{ const rp=profileOf(r.reviewerId); return `<div class="card"><p><span class="stars">${stars(r.rating)}</span> ${r.rating}／5 <span class="muted">by ${esc(rp?rp.nickname:"")}</span></p><p>${esc(r.comment||"")}</p><p class="tiny">${esc(new Date(r.createdAt).toLocaleString("ja-JP"))}</p>${r.reviewerId!==u.id?`<button class="btn danger small" onclick="reportReview(this,'${r.id}')">この口コミを通報する</button>`:""}</div>`; }).join(""):'<div class="card">公開済みの口コミはまだありません。</div>'}
+  ${footerHtml()}`;
+}
+
+/* ---------- ランキング ---------- */
+function renderRanking(){
+  const u=state.user; if(!u){ go("login"); return; }
+  const min=Number(state.settings.rankingMinReviews||10);
+  const workers=state.rankingProfiles.filter(p=>p.role==="worker" && p.status==="active");
+  const formal=workers.filter(p=>p.reviewCount>=min);
+  const pending=workers.filter(p=>p.reviewCount<min);
+  const wpOf=(id)=>state.workerProfilesById[id]||{};
+  const areas=[...new Set(workers.map(p=>(wpOf(p.id).area||"").trim()).filter(Boolean))];
+  const row=(p, extra)=>`<div class="card job" onclick="go('profileView','${p.id}')"><div style="display:flex;justify-content:space-between;gap:10px"><b>${esc(p.nickname)}</b><span>${extra}</span></div><p class="muted"><span class="stars">${stars(p.rating)}</span> ${Number(p.rating).toFixed(1)}（${p.reviewCount}件）／完了 ${p.completedCount}件 ／ エリア：${esc(wpOf(p.id).area||"—")}</p></div>`;
+  const byScore=[...formal].sort((a,b)=>bayesScore(b)-bayesScore(a));
+  const byAvg=[...formal].sort((a,b)=> (b.rating-a.rating) || (b.reviewCount-a.reviewCount));
+  const catFiltered = rankState.cat ? formal.filter(p=>(wpOf(p.id).categories||[]).includes(rankState.cat)) : formal;
+  const areaFiltered = rankState.area ? formal.filter(p=> (wpOf(p.id).area||"")===rankState.area) : formal;
+  $app.innerHTML=`<h2>口コミランキング</h2>${connErrorHtml()}
+  <div class="info"><b>ランキングの根拠</b><br>・正式ランキングの参加条件：評価 <b>${min}件以上</b>（管理者が設定可能）。未満の方は「集計中」として分けて表示します。<br>・総合ランキング：平均評価に評価件数の重みを付けたスコア（ (件数×平均＋10×3.0) ÷ (件数＋10) ）で並べます。件数が少ない人が偶然1位になることを防ぐためです。<br>・平均評価ランキング：単純な平均評価順です（同点は件数が多い順）。<br>・有料で順位を上げる仕組みはありません。</div>
+  <h2>総合ランキング</h2>${byScore.length?byScore.map((p,i)=>row(p, `<span class="badge gold">${i+1}位</span> <span class="tiny">スコア ${bayesScore(p).toFixed(2)}</span>`)).join(""):'<div class="card">参加条件を満たす作業者はまだいません。</div>'}
+  <h2>平均評価ランキング</h2>${byAvg.length?byAvg.map((p,i)=>row(p, `<span class="badge">${i+1}位</span>`)).join(""):'<div class="card">参加条件を満たす作業者はまだいません。</div>'}
+  <h2>カテゴリー別</h2><div class="card flat"><label>カテゴリー</label><select onchange="rankState.cat=this.value;renderRanking()"><option value="">すべて</option>${state.categories.map(c=>`<option value="${c.id}" ${rankState.cat===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
+  ${catFiltered.length?[...catFiltered].sort((a,b)=>bayesScore(b)-bayesScore(a)).map((p,i)=>row(p, `<span class="badge gold">${i+1}位</span>`)).join(""):'<div class="card">該当する作業者はまだいません。</div>'}
+  <h2>エリア別</h2><div class="card flat"><label>エリア</label><select onchange="rankState.area=this.value;renderRanking()"><option value="">すべて</option>${areas.map(a=>`<option ${rankState.area===a?"selected":""}>${esc(a)}</option>`).join("")}</select></div>
+  ${areaFiltered.length?[...areaFiltered].sort((a,b)=>bayesScore(b)-bayesScore(a)).map((p,i)=>row(p, `<span class="badge gold">${i+1}位</span>`)).join(""):'<div class="card">該当する作業者はまだいません。</div>'}
+  <h2>集計中（評価 ${min}件未満）</h2>${pending.length?pending.map(p=>row(p, '<span class="badge gray">集計中</span>')).join(""):'<div class="card">集計中の作業者はいません。</div>'}
+  ${footerHtml()}`;
+}
+
+/* ---------- 報酬管理 (作業者) / 支払い管理 (依頼主) ---------- */
+function workerRewardRows(){
+  const u=state.user; if(!u) return [];
+  return state.applications.filter(a=>a.workerId===u.id && a.status==="contracted" && a.contract).map(a=>{
+    const j=state.jobs.find(x=>x.id===a.jobId); if(!j) return null;
+    const wr=reportOf(a.contract.id); const es=effStatus(wr);
+    const confirmed = es==="confirmed"||es==="auto_confirmed";
+    const sched = confirmed && wr ? payoutSchedule(wr.completedAt, confirmTimeOf(wr)) : null;
+    const earlyReq = state.payoutRequests.find(r=>r.contractId===a.contract.id && ["scheduled","processing"].includes(r.status)) || null;
+    return { app:a, job:j, report:wr, status:es, confirmed:confirmed, schedule:sched, earlyReq:earlyReq };
+  }).filter(Boolean);
+}
+function renderWorkerPay(){
+  const u=state.user; if(!u || u.role!=="worker"){ go("home"); return; }
+  const rows=workerRewardRows();
+  const confirmedRows=rows.filter(r=>r.confirmed);
+  const pendingRows=rows.filter(r=>!r.confirmed);
+  const totalConfirmed=confirmedRows.reduce((s,r)=>s+Number(r.job.reward),0);
+  /* 次回振込予定: 最も近い金曜にまとめる */
+  let nextDate=null, nextAmount=0;
+  confirmedRows.forEach(r=>{ if(!r.schedule) return; const key=r.schedule.friday.toISOString().slice(0,10); if(!nextDate || key<nextDate){ nextDate=key; nextAmount=0; } if(key===nextDate) nextAmount+=Number(r.job.reward); });
+  const myPayouts=state.payoutRecords.filter(p=>p.worker_id===u.id);
+  $app.innerHTML=`<h2>報酬管理</h2>${connErrorHtml()}
+  <div class="kpi"><div><b>${yen(totalConfirmed)}</b>確定報酬</div><div><b>${yen(pendingRows.reduce((s,r)=>s+Number(r.job.reward),0))}</b>確認待ち・保留</div><div><b>${nextDate?yen(nextAmount):"—"}</b>次回振込予定額</div></div>
+  <div class="card"><div class="listrow"><span>次回振込予定日</span><b>${nextDate?esc(fmtDay(nextDate)):"—"}</b></div>
+  <p class="tiny">週払いサイクル：月〜日曜日に完了した案件 → 翌週火曜日18時が報酬確定締切 → その週の金曜日が振込予定日です。締切後に確定した報酬は翌週の振込対象になります。銀行休業日等により前後する場合があるため「予定日」と表示しています。実際の振込処理は Phase 3（決済事業者連携後）です。</p></div>
+  <h2>案件別報酬明細</h2>
+  ${rows.length?rows.map(r=>{
+    const earlyFee=Math.round(Number(r.job.reward)*Number(state.settings.earlyPayFeeRate||0));
+    return `<div class="card"><h3>${esc(r.job.title)}</h3>
+    <div class="listrow"><span>報酬</span><b>${yen(r.job.reward)}</b></div>
+    <div class="listrow"><span>状態</span><span>${esc(reportStatusLabel(r.status))}</span></div>
+    ${r.schedule?`<div class="listrow"><span>対象期間</span><span>${esc(fmtDay(r.schedule.monday))}〜${esc(fmtDay(r.schedule.sunday))}</span></div><div class="listrow"><span>振込予定日（通常週払い）</span><b>${esc(fmtDay(r.schedule.friday))}</b></div>`:""}
+    ${r.confirmed ? (r.earlyReq
+      ? `<div class="info">早期払い申請済み（デモ）：手数料 ${yen(r.earlyReq.fee)} ／ 受取予定 ${yen(r.earlyReq.amount - r.earlyReq.fee)} ／ 振込予定日 ${esc(fmtDay(r.earlyReq.scheduledDate))}（デモのため実際の送金は行われません）</div>`
+      : `<p><button class="btn gold block" onclick="applyEarlyPay(this,'${r.app.contract.id}',${Number(r.job.reward)})">早期払いを申請する（デモ）</button></p><p class="tiny">早期払い手数料：${yen(earlyFee)}（報酬の ${Math.round(Number(state.settings.earlyPayFeeRate||0)*100)}%）／受取予定 ${yen(Number(r.job.reward)-earlyFee)}。申請前に金額を確認できます。通常週払いを選んでも不利益はありません。</p>`) : ""}
+    </div>`;
+  }).join(""):'<div class="card">契約確定した仕事はまだありません。</div>'}
+  <h2>早期払い申請履歴（デモ）</h2>
+  ${state.payoutRequests.length?state.payoutRequests.map(r=>{ const a=state.applications.find(x=>x.contract&&x.contract.id===r.contractId); const j=a?state.jobs.find(x=>x.id===a.jobId):null; return `<div class="card"><p><b>${esc(j?j.title:"案件")}</b> ／ 申請額 ${yen(r.amount)} ／ 手数料 ${yen(r.fee)} ／ 振込予定日 ${esc(fmtDay(r.scheduledDate))}<br><span class="badge gray">デモ申請（実際の送金は行われません）</span> 状態：${esc(r.status)}</p></div>`; }).join(""):'<div class="card">申請履歴はありません。</div>'}
+  <h2>振込履歴</h2>
+  ${myPayouts.length?myPayouts.map(p=>`<div class="card"><p>対象期間 ${esc(p.period_start)}〜${esc(p.period_end)} ／ ${yen(p.total_amount)} ／ 状態：${esc(p.status)} ／ 振込予定日：${esc(fmtDay(p.scheduled_date))}${p.failure_reason?`<br><span class="badge red">振込失敗：${esc(p.failure_reason)}</span>`:""}</p></div>`).join(""):'<div class="card">振込履歴はまだありません（実際の振込は Phase 3 で開始します）。</div>'}
+  <div class="card"><h3>登録銀行口座</h3><p class="muted">口座情報は決済事業者の安全な仕組みで登録します（自社DBには口座番号を保存しません）。登録は Phase 3 で開始します。</p></div>
+  ${footerHtml()}`;
+}
+async function applyEarlyPay(btn, contractId, amount){
+  const fee=Math.round(Number(amount)*Number(state.settings.earlyPayFeeRate||0));
+  const net=Number(amount)-fee;
+  const d=new Date(); d.setDate(d.getDate()+1); const sched=d.toISOString().slice(0,10);
+  if(!confirm(`早期払いを申請しますか？（デモ申請：実際の送金は行われません）\n対象報酬：${yen(amount)}\n早期払い手数料：${yen(fee)}（${Math.round(Number(state.settings.earlyPayFeeRate||0)*100)}%）\n受取予定額：${yen(net)}\n振込予定日：${fmtDay(sched)}（決済事業者が対応する最短日を想定したデモ表示）`)) return;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("payout_requests").insert({ worker_id:state.user.id, contract_id:contractId, amount:Number(amount), fee_amount:fee, status:"scheduled", scheduled_date:sched, is_demo:true });
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。申請は保存されていません。"); render(); return; }
+    await notifyDb(state.user.id,"early_pay","早期払い申請を受け付けました（デモ）",`早期払い（デモ）を申請しました。手数料 ${yen(fee)}／受取予定 ${yen(net)}／振込予定日 ${fmtDay(sched)}。実際の送金は行われません。`,null,null);
+    await refreshAll(); toast("早期払いを申請しました（デモ）"); render();
+  });
+}
+function renderClientPay(){
+  const u=state.user; if(!u || u.role!=="client"){ go("home"); return; }
+  const rows=state.applications.filter(a=>a.status==="contracted" && a.contract && state.jobs.some(j=>j.id===a.jobId && j.clientId===u.id));
+  $app.innerHTML=`<h2>支払い管理</h2>${connErrorHtml()}
+  <div class="notice"><b>事前決済はテストモード（未実施）です。</b>本番では採用・契約確定時に、報酬＋サービス手数料を決済事業者経由で事前決済します。カード情報は自社DBに保存しません（Phase 3）。</div>
+  ${rows.length?rows.map(a=>{
+    const j=state.jobs.find(x=>x.id===a.jobId); const w=profileOf(a.workerId); const wr=reportOf(a.contract.id);
+    const pay=state.payments.find(p=>p.contract_id===a.contract.id);
+    return `<div class="card"><h3>${esc(j.title)}</h3>
+    <div class="listrow"><span>作業者</span><span>${esc(w?w.nickname:"")}</span></div>
+    <div class="listrow"><span>報酬</span><span>${yen(j.reward)}</span></div>
+    <div class="listrow"><span>サービス手数料（${Math.round(state.settings.feeRate*100)}%）</span><span>${yen(feeOf(j.reward))}</span></div>
+    <div class="listrow"><span>事前決済額（合計）</span><b>${yen(clientTotal(j.reward))}</b></div>
+    <div class="listrow"><span>決済状況</span><span>${pay?esc(pay.status)+(pay.is_test?"（テスト）":""):"テストモード（未実施）"}</span></div>
+    <div class="listrow"><span>作業・報酬の状態</span><span>${esc(reportStatusLabel(effStatus(wr)))}</span></div></div>`;
+  }).join(""):'<div class="card">契約確定した案件はまだありません。</div>'}
+  <h2>支払い履歴</h2>
+  ${state.payments.length?state.payments.map(p=>`<div class="card"><p>合計 ${yen(p.total_amount)}（報酬 ${yen(p.reward_amount)}＋手数料 ${yen(p.service_fee)}）／状態：${esc(p.status)}${p.is_test?"（テスト決済）":""} ／ ${esc(new Date(p.created_at).toLocaleString("ja-JP"))}</p></div>`).join(""):'<div class="card">支払い履歴はまだありません（決済はテストモードのため未実施）。</div>'}
+  ${footerHtml()}`;
+}
+
+/* ---------- 管理者 Phase 2 (通報管理・売上集計試作) ---------- */
+function adminPhase2Html(){
+  const agreedApps=state.applications.filter(a=>a.status==="contracted");
+  let volume=0, feeSales=0;
+  agreedApps.forEach(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); if(j){ volume+=Number(j.reward); feeSales+=feeOf(j.reward); } });
+  const nomSales=state.nominations.filter(n=>n.status==="accepted").reduce((s,n)=>s+(n.fee-Math.round(n.fee*n.share)),0);
+  const earlySales=state.payoutRequests.reduce((s,r)=>s+Number(r.fee||0),0);
+  const captured=state.payments.filter(p=>p.status==="captured");
+  const capturedTotal=captured.reduce((s,p)=>s+Number(p.total_amount||0),0);
+  const statusBtns=(table,id,cur)=>["open","under_review","resolved","rejected"].map(s=>`<button class="btn small ${cur===s?"":"ghost"}" onclick="setReportStatus(this,'${table}','${id}','${s}')">${{open:"未対応",under_review:"対応中",resolved:"解決",rejected:"却下"}[s]}</button>`).join(" ");
+  let h=`<h2>売上集計（試作）</h2><div class="card">
+  <div class="listrow"><span>成約数（契約確定）</span><b>${agreedApps.length}件</b></div>
+  <div class="listrow"><span>取引総額（報酬合計）</span><span>${yen(volume)}</span></div>
+  <div class="listrow"><span>サービス手数料売上</span><b>${yen(feeSales)}</b></div>
+  <div class="listrow"><span>指名料売上（承認済み・運営配分）</span><span>${yen(nomSales)}（デモ）</span></div>
+  <div class="listrow"><span>早期払い手数料（申請分）</span><span>${yen(earlySales)}（デモ）</span></div>
+  <div class="listrow"><span>決済レコード（captured）</span><span>${captured.length}件 ／ ${yen(capturedTotal)}（テスト決済含む）</span></div>
+  <p class="tiny">※ 取引総額と売上（手数料等）は分けて表示しています。決済はテストモードのため、金額は集計の試作です。</p></div>`;
+  h+=`<h2>通報管理：口コミ通報</h2><div class="card">${state.reviewReports.length?state.reviewReports.map(r=>{
+    const rev=state.reviews.find(x=>x.id===r.reviewId); const rep=profileOf(r.reporterId);
+    return `<div class="listrow"><span><b>${esc(rev?(rev.comment||"(コメントなし)"):"(レビュー取得不可)")}</b><br><span class="tiny">通報者：${esc(rep?rep.nickname:"")} ／ 理由：${esc(r.reason)} ／ 状態：${esc(r.status)} ／ ${esc(new Date(r.createdAt).toLocaleString("ja-JP"))}</span></span></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px">${statusBtns("review_reports", r.id, r.status)}${rev&&rev.published?`<button class="btn small danger" onclick="hideReview(this,'${rev.id}')">レビューを非表示にする</button>`:""}</div>`;
+  }).join(""):"口コミ通報はありません。"}</div>`;
+  h+=`<h2>通報管理：ユーザー通報</h2><div class="card">${state.userReports.length?state.userReports.map(r=>{
+    const rep=profileOf(r.reporterId); const tgt=profileOf(r.reportedUserId);
+    return `<div class="listrow"><span><b>${esc(tgt?tgt.nickname:"")}</b> への通報<br><span class="tiny">通報者：${esc(rep?rep.nickname:"")} ／ 理由：${esc(r.reason)} ／ 状態：${esc(r.status)}</span></span></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px">${statusBtns("user_reports", r.id, r.status)}</div>`;
+  }).join(""):"ユーザー通報はありません。"}</div>`;
+  h+=`<h2>通報管理：異議申立て</h2><div class="card">${state.disputes.length?state.disputes.map(d=>{
+    const a=state.applications.find(x=>x.contract&&x.contract.id===d.contractId); const j=a?state.jobs.find(x=>x.id===a.jobId):null; const rep=profileOf(d.reporterId);
+    return `<div class="listrow"><span><b>${esc(j?j.title:"案件")}</b><br><span class="tiny">申立人：${esc(rep?rep.nickname:"")} ／ 理由：${esc(d.reason)} ／ 状態：${esc(d.status)} ／ ${esc(new Date(d.createdAt).toLocaleString("ja-JP"))}</span></span></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px">${statusBtns("disputes", d.id, d.status)}</div>`;
+  }).join(""):"異議申立てはありません。"}</div>`;
+  return h;
+}
+async function setReportStatus(btn, table, id, status){
+  await busy(btn, async ()=>{
+    const { error } = await sb.from(table).update({ status:status }).eq("id", id);
+    if(error){ setConnError(error); alert("サーバーに接続できませんでした。状態は変更されていません（管理者権限が必要です）。"); render(); return; }
+    await refreshAll(); toast("状態を変更しました"); render();
+  });
+}
+async function hideReview(btn, reviewId){
+  if(!confirm("このレビューを非表示にしますか？（不適切レビュー対応）")) return;
+  await busy(btn, async ()=>{
+    const { error } = await sb.from("reviews").update({ is_published:false }).eq("id", reviewId);
+    if(error){ setConnError(error); alert("非表示にできませんでした（DB設定 003 のレビュー更新ポリシーが必要です）。"); render(); return; }
+    await refreshAll(); toast("レビューを非表示にしました"); render();
+  });
+}
+
+
+/* ---------- マイページ / ホーム用 Phase 2 ヘルパー ---------- */
+function nextPayoutText(){
+  if(!state.user || state.user.role!=="worker") return "—";
+  const rows=workerRewardRows().filter(r=>r.confirmed && r.schedule);
+  if(!rows.length) return "—";
+  let best=null;
+  rows.forEach(r=>{ const k=r.schedule.friday.toISOString().slice(0,10); if(!best||k<best) best=k; });
+  const amt=rows.filter(r=>r.schedule.friday.toISOString().slice(0,10)===best).reduce((s,r)=>s+Number(r.job.reward),0);
+  return fmtDay(best)+" ／ "+yen(amt);
+}
+function mypagePhase2Html(){
+  const u=state.user; if(!u) return "";
+  let h=`<div class="card"><h3>取引・報酬（Phase 2）</h3>
+  <p><button class="btn sub block" onclick="go('messages')">メッセージ一覧</button></p>
+  <p><button class="btn sub block" onclick="go('ranking')">口コミランキング</button></p>`;
+  if(u.role==="worker"){
+    h+=`<p><button class="btn block" onclick="go('workerPay')">報酬管理（確定報酬・振込予定・早期払いデモ）</button></p>`;
+    const received=state.nominations.filter(n=>n.workerId===u.id);
+    h+=`<h3>指名リクエスト（デモ・課金されません）</h3>`;
+    if(received.length){
+      h+=received.map(n=>{ const c=profileOf(n.clientId); const j=n.jobId?state.jobs.find(x=>x.id===n.jobId):null; return `<div class="listrow"><span><b>${esc(c?c.nickname:"依頼主")}</b> さんからの指名<br><span class="tiny">指名料 ${yen(n.fee)}（あなたの配分 ${yen(Math.round(n.fee*n.share))}）／状態：${esc(nominationStatusLabel(n.status))}${j?`<br>対象案件：${esc(j.title)}`:""}</span></span></div>${n.status==="requested"?`<div class="grid2"><button class="btn" onclick="respondNomination(this,'${n.id}','accept')">承認する</button><button class="btn danger" onclick="respondNomination(this,'${n.id}','decline')">辞退する</button></div>`:""}${n.status==="accepted"?(j?`<p><button class="btn sub block" onclick="go('jobDetail','${j.id}')">対象案件を確認して応募する</button></p>`:`<p class="tiny">依頼主が案件を作成すると、通常の応募・契約フローに進みます。</p>`):""}`; }).join("");
+    } else h+=`<p class="muted">指名リクエストはまだありません。</p>`;
+  }
+  if(u.role==="client"){
+    h+=`<p><button class="btn block" onclick="go('clientPay')">支払い管理（案件ごとの決済状況）</button></p>`;
+    h+=`<h3>お気に入り作業者</h3>`;
+    const favs=state.favorites.filter(f=>f.clientId===u.id);
+    if(favs.length){
+      h+=favs.map(f=>{ const w=profileOf(f.workerId); return `<div class="listrow"><span><b>${esc(w?w.nickname:"")}</b><br><span class="tiny"><span class="stars">${stars(w?w.rating:0)}</span> ${w?Number(w.rating||0).toFixed(1):"0.0"}（${w?Number(w.reviewCount||0):0}件）</span></span><span><button class="btn sub small" onclick="go('profileView','${f.workerId}')">詳細</button> <button class="btn ghost small" onclick="toggleFavorite(this,'${f.workerId}')">解除</button></span></div>`; }).join("");
+    } else h+=`<p class="muted">お気に入りはまだありません。応募者やランキングから登録できます（無料）。</p>`;
+    const sent=state.nominations.filter(n=>n.clientId===u.id);
+    h+=`<h3>送信した指名リクエスト（デモ）</h3>`;
+    if(sent.length){
+      h+=sent.map(n=>{ const w=profileOf(n.workerId); return `<div class="listrow"><span><b>${esc(w?w.nickname:"作業者")}</b><br><span class="tiny">指名料 ${yen(n.fee)} ／ 状態：${esc(nominationStatusLabel(n.status))}（デモ・課金されません）</span></span></div>`; }).join("");
+    } else h+=`<p class="muted">送信した指名リクエストはありません。</p>`;
+  }
+  h+=`</div>`;
+  return h;
+}
+
 /* ---------- Admin (profiles.role='admin' のみ) ---------- */
 function renderAdmin(){
   const u=currentUser();
@@ -972,8 +1584,7 @@ function renderAdmin(){
   <h2>ユーザー一覧</h2><div class="card">${users.map(x=>`<div class="listrow"><span><b>${esc(x.nickname)}</b><br><span class="tiny">${esc(x.email)} ・ ${esc(x.role)} ・ 本人確認：${esc(x.identityStatus)} ・ 状態：${esc(x.status)}</span></span>${x.id!==u.id?`<button class="btn small ${x.status==='suspended'?'':'danger'}" onclick="toggleUserStatus(this,'${x.id}')">${x.status==='suspended'?"復旧":"停止"}</button>`:""}</div>`).join("")||"ユーザーがいません"}</div>
   <h2>案件一覧（公開停止操作）</h2><div class="card">${state.jobs.map(j=>`<div class="listrow"><span><b>${esc(j.title)}</b><br><span class="tiny">${esc(catName(j.categoryId))} ・ ${esc(jobStatusLabel(j.status))} ・ 応募 ${state.applications.filter(a=>a.jobId===j.id).length}件</span></span>${j.status==="published"?`<button class="btn small danger" onclick="adminStopJob(this,'${j.id}')">公開停止</button>`:""}</div>`).join("")||"案件なし"}</div>
   <h2>応募状況</h2><div class="card">${state.applications.length?state.applications.map(a=>{ const j=state.jobs.find(x=>x.id===a.jobId); const w=profileOf(a.workerId); return `<div class="listrow"><span>${esc(j?j.title:"")} ／ ${esc(w?w.nickname:"")}</span><b>${esc(appStatusLabel(a.status))}</b></div>`;}).join(""):"応募はまだありません。"}</div>
-  <h2>売上集計</h2><div class="card"><p class="muted">Phase 2以降で実装します（月間案件数・成約数・取引総額とサービス手数料売上は分けて表示します）。参考：現在の案件報酬合計 ${yen(totalReward)}（これは取引総額の目安であり、売上ではありません）。</p></div>
-  <h2>通報・お問い合わせ管理</h2><div class="card"><p class="muted">Phase 2以降で実装します。</p></div>
+  ${adminPhase2Html()}
   ${footerHtml()}`;
 }
 async function saveSettings(btn){
